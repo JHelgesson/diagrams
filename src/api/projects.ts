@@ -92,10 +92,11 @@ export const projectsApi = {
     parentPath: string,
     name: string,
     kind: EntryKind,
+    content?: string,
   ) =>
     invoke<TreeNode>("create_entry", {
       project,
-      request: { parentPath, name, kind },
+      request: { parentPath, name, kind, content },
     }),
   renameEntry: (
     project: string,

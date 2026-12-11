@@ -50,6 +50,7 @@ pub struct CreateEntryRequest {
     pub parent_path: String,
     pub name: String,
     pub kind: EntryKind,
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -27,12 +27,31 @@ pub fn create_directory_all(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
 }
 
-pub fn create_file(path: &Path) -> io::Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?
-        .write_all(b"")
+pub fn create_file(path: &Path, content: &str) -> io::Result<()> {
+    if content.is_empty() {
+        return OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map(drop);
+    }
+
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".diagram-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut file = builder.tempfile_in(parent)?;
+    file.write_all(content.as_bytes())?;
+    file.persist_noclobber(path)
+        .map(drop)
+        .map_err(|error| error.error)
 }
 
 pub fn read_directory(path: &Path) -> io::Result<Vec<DirectoryEntry>> {
@@ -127,12 +146,14 @@ mod tests {
         let destination = nested.join("destination.mmd");
 
         create_directory_all(&nested).unwrap();
-        create_file(&source).unwrap();
+        create_file(&source, "").unwrap();
         assert_eq!(entry_type(&source).unwrap(), EntryType::File);
         assert!(path_exists(&source).unwrap());
-        assert!(create_file(&source).is_err());
+        assert!(create_file(&source, "").is_err());
 
         write_text_file(&source, "sequenceDiagram").unwrap();
+        let error = create_file(&source, "flowchart LR").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         rename(&source, &destination).unwrap();
         assert!(!path_exists(&source).unwrap());
         assert_eq!(read_text_file(&destination).unwrap(), "sequenceDiagram");

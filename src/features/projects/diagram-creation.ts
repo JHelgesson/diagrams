@@ -17,6 +17,7 @@ export type DiagramCreationStatus =
   | "saving";
 
 export interface CreateDiagramOptions {
+  initialSource?: string;
   onStatus?: (status: DiagramCreationStatus) => void;
 }
 
@@ -40,13 +41,17 @@ export async function createDiagram(
     parentPath,
     diagramFileName(rawName),
     "file",
+    options.initialSource,
   );
 
   let warning = "";
   if (description.trim()) {
     try {
       options.onStatus?.("generating");
-      const source = await aiApi.generateDiagram(description.trim());
+      const request = options.initialSource
+        ? `${description.trim()}\n\nUse the following Mermaid template as a starting point. Keep its diagram type.\n\n${options.initialSource}`
+        : description.trim();
+      const source = await aiApi.generateDiagram(request);
       options.onStatus?.("saving");
       await projectsApi.writeDiagram(project, diagram.path, source);
     } catch (cause) {

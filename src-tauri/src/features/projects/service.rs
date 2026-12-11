@@ -186,7 +186,7 @@ impl ProjectService {
         ensure_parent_contained(&project_root, &parent)?;
 
         let result = match request.kind {
-            EntryKind::File => create_file(&path),
+            EntryKind::File => create_file(&path, request.content.as_deref().unwrap_or_default()),
             EntryKind::Folder => create_directory(&path),
         };
         if let Err(error) = result {

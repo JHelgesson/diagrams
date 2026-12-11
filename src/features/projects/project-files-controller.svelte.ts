@@ -137,7 +137,7 @@ export class ProjectFilesController {
     this.dialog.openRename(node);
   };
 
-  submitEntry = async (rawName: string, description = "") => {
+  submitEntry = async (rawName: string, description = "", initialSource?: string) => {
     this.dialog.busy = true;
     this.dialog.error = "";
     const name =
@@ -156,6 +156,7 @@ export class ProjectFilesController {
                 description,
                 this.dialog.parentPath,
                 {
+                  initialSource,
                   onStatus: (status) => {
                     this.dialog.status =
                       status === "creating"
@@ -182,7 +183,7 @@ export class ProjectFilesController {
         if (created.kind === "file") {
           await this.openDiagram(created);
           if (generationWarning) {
-            toast.warning("Diagram created without AI content", {
+            toast.warning("Could not finish generating diagram", {
               description: generationWarning,
             });
           }

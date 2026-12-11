@@ -70,6 +70,7 @@ fn supports_nested_crud_and_directory_first_sorting() {
                 parent_path: String::new(),
                 name: "z-folder".into(),
                 kind: EntryKind::Folder,
+                content: None,
             },
         )
         .unwrap();
@@ -80,9 +81,14 @@ fn supports_nested_crud_and_directory_first_sorting() {
                 parent_path: "z-folder".into(),
                 name: "nested.mmd".into(),
                 kind: EntryKind::File,
+                content: Some("flowchart LR\n  A --> B\n".into()),
             },
         )
         .unwrap();
+    assert_eq!(
+        service.read_diagram("project", "z-folder/nested.mmd").unwrap(),
+        "flowchart LR\n  A --> B\n"
+    );
     service
         .create_entry(
             "project",
@@ -90,6 +96,7 @@ fn supports_nested_crud_and_directory_first_sorting() {
                 parent_path: String::new(),
                 name: "alpha.mmd".into(),
                 kind: EntryKind::File,
+                content: None,
             },
         )
         .unwrap();
@@ -101,6 +108,7 @@ fn supports_nested_crud_and_directory_first_sorting() {
                     parent_path: String::new(),
                     name: "alpha.mmd".into(),
                     kind: EntryKind::File,
+                    content: None,
                 },
             )
             .unwrap_err()
@@ -155,6 +163,7 @@ fn enforces_mmd_and_rejects_unsafe_paths() {
             parent_path: String::new(),
             name: "notes.txt".into(),
             kind: EntryKind::File,
+            content: None,
         },
     );
     assert_eq!(invalid_file.unwrap_err().code, "invalidName");
@@ -241,6 +250,7 @@ fn remaps_and_clears_diagram_configuration_with_entries_moved_to_trash() {
                 parent_path: String::new(),
                 name: "folder".into(),
                 kind: EntryKind::Folder,
+                content: None,
             },
         )
         .unwrap();
@@ -251,6 +261,7 @@ fn remaps_and_clears_diagram_configuration_with_entries_moved_to_trash() {
                 parent_path: "folder".into(),
                 name: "nested.mmd".into(),
                 kind: EntryKind::File,
+                content: None,
             },
         )
         .unwrap();
