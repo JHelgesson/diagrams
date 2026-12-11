@@ -10,6 +10,7 @@
     getMermaidCompletions,
     type MermaidCompletionItem,
   } from "../mermaid-autocomplete";
+  import { MermaidHighlighting } from "../mermaid-highlighting";
 
   let {
     value = $bindable(),
@@ -177,6 +178,7 @@
             },
           },
         }),
+        MermaidHighlighting,
       ],
       content: `<pre><code>${escapeHtml(value)}</code></pre>`,
       autofocus: "end",
@@ -265,9 +267,22 @@
 
 <style>
   :global(.mermaid-source) {
+    --mermaid-comment: #657079;
+    --mermaid-keyword: #6d3eaa;
+    --mermaid-string: #006d64;
+    --mermaid-number: #964516;
+    --mermaid-name: #315998;
     min-height: 100%;
     outline: none;
     caret-color: var(--primary);
+  }
+
+  :global(.dark .mermaid-source) {
+    --mermaid-comment: #a4afb8;
+    --mermaid-keyword: #cba7f6;
+    --mermaid-string: #8ddbd0;
+    --mermaid-number: #ffb078;
+    --mermaid-name: #95bbff;
   }
 
   :global(.mermaid-source pre) {

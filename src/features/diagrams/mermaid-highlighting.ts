@@ -1,0 +1,83 @@
+import { createHighlighterCoreSync } from "@shikijs/core";
+import { createJavaScriptRegexEngine } from "@shikijs/engine-javascript";
+import mermaidGrammars from "@shikijs/langs/mermaid";
+import { Extension } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+
+const [grammar] = mermaidGrammars;
+const diagram = grammar.repository?.mermaid;
+const mermaid = {
+  ...grammar,
+  repository: {
+    ...grammar.repository,
+    mermaid: {
+      ...diagram,
+      // Swimlanes use the flowchart grammar with a different declaration.
+      patterns: diagram?.patterns?.map((rule) => typeof rule.begin === "string"
+        ? { ...rule, begin: rule.begin.replace("(graph|flowchart)", "(graph|flowchart|swimlane-beta)") }
+        : rule),
+    },
+  },
+  patterns: [
+    { match: "%%.*", name: "comment.line.mermaid" },
+    ...grammar.patterns,
+    { match: String.raw`^\s*[a-z][\w-]*-beta(?=\s|$)`, name: "keyword.control.mermaid" },
+    { match: String.raw`"(?:\\.|[^"\\])*"`, name: "string.quoted.double.mermaid" },
+    { match: String.raw`\b\d+(?:\.\d+)?\b`, name: "constant.numeric.mermaid" },
+  ],
+};
+
+const foreground = "var(--foreground)";
+const theme = "mermaid-source";
+const highlighter = createHighlighterCoreSync({
+  engine: createJavaScriptRegexEngine(),
+  langs: [mermaid],
+  themes: [{
+    name: theme,
+    fg: foreground,
+    settings: [
+      { scope: "comment", settings: { foreground: "var(--mermaid-comment)" } },
+      { scope: ["keyword", "storage.type"], settings: { foreground: "var(--mermaid-keyword)" } },
+      { scope: "string", settings: { foreground: "var(--mermaid-string)" } },
+      { scope: "constant.numeric", settings: { foreground: "var(--mermaid-number)" } },
+      { scope: "entity.name.function", settings: { foreground: "var(--mermaid-name)" } },
+    ],
+  }],
+});
+
+function highlight(doc: Node) {
+  const decorations: Decoration[] = [];
+  doc.descendants((node, position) => {
+    if (node.type.name !== "codeBlock") return;
+
+    const lines = highlighter.codeToTokensBase(node.textContent, { lang: "mermaid", theme });
+    for (const token of lines.flat()) {
+      if (!token.color || token.color === foreground || !token.content.trim()) continue;
+      const from = position + 1 + token.offset;
+      decorations.push(Decoration.inline(from, from + token.content.length, {
+        style: `color: ${token.color}`,
+      }));
+    }
+    return false;
+  });
+  return DecorationSet.create(doc, decorations);
+}
+
+export const MermaidHighlighting = Extension.create({
+  name: "mermaidHighlighting",
+  addProseMirrorPlugins() {
+    return [new Plugin<DecorationSet>({
+      state: {
+        init: (_, { doc }) => highlight(doc),
+        apply: (transaction, previous) => transaction.docChanged ? highlight(transaction.doc) : previous,
+      },
+      props: {
+        decorations(state) {
+          return this.getState(state);
+        },
+      },
+    })];
+  },
+});
