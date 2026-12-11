@@ -337,7 +337,7 @@
 <Dialog.Root open={Boolean(reviewing)} onOpenChange={(open) => { if (!open && !applying) reviewing = undefined; }}>
   {#if reviewing}
     {@const proposal = reviewing}
-    <Dialog.Content class="bg-background text-foreground inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 shadow-none ring-0 sm:max-w-none dark:ring-0 data-open:animate-none data-closed:animate-none"
+    <Dialog.Content class="bg-background text-foreground inset-0 flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 shadow-none ring-0 sm:max-w-none dark:ring-0 data-open:animate-none data-closed:animate-none"
       escapeKeydownBehavior={applying ? "ignore" : "close"} interactOutsideBehavior={applying ? "ignore" : "close"} showCloseButton={!applying}>
       <Dialog.Header class="shrink-0 border-b px-3 py-3 pr-14 sm:px-5 sm:pr-14">
         <Dialog.Title>Review AI changes</Dialog.Title>
@@ -352,7 +352,7 @@
         {:else if proposal.source !== source && !applying}
           <p class="text-destructive mb-2 text-xs" role="alert">The source has changed since this suggestion.</p>
         {/if}
-        <Dialog.Footer>
+        <Dialog.Footer class="flex-row flex-wrap justify-end">
           <Button variant="outline" onclick={() => (reviewing = undefined)} disabled={applying}>Cancel</Button>
           <Button onclick={() => apply(proposal)} disabled={applying || proposal.source !== source}>
             {#if applying}<Spinner class="size-3.5" />{/if}Apply full diagram
