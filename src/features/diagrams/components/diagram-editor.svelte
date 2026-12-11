@@ -1,10 +1,12 @@
 <script lang="ts">
   import { Handle, Pane, PaneGroup } from "$lib/components/ui/resizable";
+  import { tick } from "svelte";
   import type { DiagramDocument } from "../diagram-document.svelte";
   import type { DiagramType } from "../diagram-types";
   import MermaidEditor from "./mermaid-editor.svelte";
   import MermaidPreview from "./mermaid-preview.svelte";
   import type { ResolvedDiagramConfig } from "../diagram-config";
+  import type { SourceRange } from "../flowchart-source";
 
   let {
     type,
@@ -21,6 +23,19 @@
 
   export function replaceSource(source: string) {
     return sourceEditor?.replaceSource(source) ?? false;
+  }
+
+  function toggleEditor() {
+    editorHidden = !editorHidden;
+    if (editorHidden) sourceEditor?.highlightSource(null);
+  }
+
+  async function revealSource(range: SourceRange, renderedSource: string) {
+    if (editorHidden) {
+      editorHidden = false;
+      await tick();
+    }
+    if (document.source === renderedSource) sourceEditor?.revealSource(range);
   }
 </script>
 
@@ -52,7 +67,11 @@
         source={document.source}
         {config}
         {editorHidden}
-        onToggleEditor={() => (editorHidden = !editorHidden)}
+        onToggleEditor={toggleEditor}
+        onSourceHover={(range) => {
+          if (!editorHidden) sourceEditor?.highlightSource(range);
+        }}
+        onSourceReveal={revealSource}
         bind:isRendering={document.isRendering}
         bind:renderError={document.renderError}
         bind:renderedSvg={document.renderedSvg}

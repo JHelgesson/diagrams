@@ -12,6 +12,8 @@
   } from "../mermaid-autocomplete";
   import { MermaidHighlighting } from "../mermaid-highlighting";
   import { MermaidLineNumbers } from "../mermaid-line-numbers";
+  import { MermaidNodeHighlight, mermaidNodeHighlightKey } from "../mermaid-node-highlight";
+  import type { SourceRange } from "../flowchart-source";
 
   let {
     value = $bindable(),
@@ -43,6 +45,19 @@
   export function replaceSource(source: string) {
     closeAutocomplete();
     return setEditorContent(source);
+  }
+
+  export function highlightSource(range: SourceRange | null) {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(mermaidNodeHighlightKey, range));
+  }
+
+  export function revealSource(range: SourceRange) {
+    highlightSource(range);
+    editorElement.querySelector(".mermaid-node-source-match")?.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+    });
   }
 
   function resetDiagram() {
@@ -187,6 +202,7 @@
         }),
         MermaidHighlighting,
         MermaidLineNumbers,
+        MermaidNodeHighlight,
       ],
       content: `<pre><code>${escapeHtml(value)}</code></pre>`,
       autofocus: "end",
@@ -229,7 +245,7 @@
     </Card.Action>
   </Card.Header>
 
-  <Card.Content class="min-h-0 min-w-0 flex-1 overflow-auto p-0">
+  <Card.Content class="min-h-0 min-w-0 flex-1 overflow-auto p-0 [overflow-anchor:none]">
     <div
       class="mermaid-editor-surface relative min-h-full"
       style:--line-number-digits={lineNumberDigits}
@@ -339,6 +355,11 @@
   :global(.mermaid-source code) {
     color: inherit;
     background: transparent;
+  }
+
+  :global(.mermaid-source .mermaid-node-source-match) {
+    background-color: color-mix(in oklab, var(--ring) 40%, transparent);
+    border-radius: 0.18em;
   }
 
   :global(.mermaid-source .ProseMirror-selectednode) {

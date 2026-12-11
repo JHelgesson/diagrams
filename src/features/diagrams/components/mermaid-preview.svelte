@@ -16,6 +16,7 @@
     type ResolvedDiagramConfig,
   } from "../diagram-config";
   import { registerMermaidIconPacks } from "../mermaid-icon-packs";
+  import { indexFlowchartNodes, type SourceRange } from "../flowchart-source";
 
   const renderDebounceMs = 450;
 
@@ -28,6 +29,8 @@
     renderedSvg = $bindable(""),
     config,
     compact = false,
+    onSourceHover,
+    onSourceReveal,
   }: {
     source: string;
     editorHidden: boolean;
@@ -37,11 +40,26 @@
     renderedSvg?: string;
     config: ResolvedDiagramConfig;
     compact?: boolean;
+    onSourceHover?: (range: SourceRange | null) => void;
+    onSourceReveal?: (range: SourceRange, renderedSource: string) => void;
   } = $props();
 
-  let diagramSvg = $state("");
+  let diagram = $state.raw<{ svg: string; source: string; nodeRanges?: Map<string, SourceRange> }>();
   let renderSequence = 0;
   let isReady = $state(false);
+
+  function rangeForNode(node: SVGElement) {
+    if (diagram?.source !== source) return;
+    const renderPrefix = `${node.ownerSVGElement?.id}-`;
+    const nodeId = node.id.startsWith(renderPrefix) ? node.id.slice(renderPrefix.length) : node.id;
+    const id = node.dataset.id ?? /^flowchart-(.+)-\d+$/.exec(nodeId)?.[1];
+    if (id) return diagram.nodeRanges?.get(id);
+  }
+
+  function findInteractiveNode(target: Element) {
+    const node = target.closest<SVGGElement>("g.node:not(.cluster)");
+    return node && rangeForNode(node) ? node : null;
+  }
 
   function removeRenderArtifacts(renderId: string) {
     document.getElementById(renderId)?.remove();
@@ -68,11 +86,16 @@
         await registerMermaidIconPacks(mermaid, currentSource);
         mermaid.initialize(toMermaidConfig(currentConfig));
         await mermaid.parse(currentSource);
-        const { svg } = await mermaid.render(renderId, currentSource);
+        const { svg, diagramType } = await mermaid.render(renderId, currentSource);
 
         if (currentSequence !== renderSequence) return;
 
-        diagramSvg = svg;
+        const isFlowchart = diagramType === "flowchart" || diagramType === "flowchart-v2" || diagramType === "flowchart-elk";
+        diagram = {
+          svg,
+          source: currentSource,
+          nodeRanges: onSourceReveal && isFlowchart ? indexFlowchartNodes(currentSource) : undefined,
+        };
         renderedSvg = svg;
         renderError = "";
       } catch (error) {
@@ -152,9 +175,18 @@
           {renderError}
         </Alert.Description>
       </Alert.Root>
-    {:else if diagramSvg}
+    {:else if diagram}
       <div class:opacity-50={isRendering} class="absolute inset-0 z-10 transition-opacity">
-        <SvgViewport svg={diagramSvg} ariaLabel="Diagram preview" />
+        <SvgViewport
+          svg={diagram.svg}
+          ariaLabel="Diagram preview"
+          pickElement={diagram.nodeRanges ? findInteractiveNode : undefined}
+          onElementHover={(node) => onSourceHover?.(node ? rangeForNode(node) ?? null : null)}
+          onElementActivate={(node) => {
+            const range = rangeForNode(node);
+            if (range) onSourceReveal?.(range, source);
+          }}
+        />
       </div>
     {:else}
       <div class="text-muted-foreground z-10 flex items-center gap-2 text-xs">

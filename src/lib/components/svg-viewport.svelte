@@ -10,6 +10,7 @@
   const MAX_SCALE = 4;
   const SCALE_STEP = 0.2;
   const KEYBOARD_PAN_RATIO = 0.06;
+  const CLICK_TOLERANCE = 4;
 
   type ViewBox = {
     x: number;
@@ -21,9 +22,15 @@
   let {
     svg,
     ariaLabel = "SVG preview",
+    pickElement,
+    onElementHover,
+    onElementActivate,
   }: {
     svg: string;
     ariaLabel?: string;
+    pickElement?: (target: Element) => SVGElement | null;
+    onElementHover?: (element: SVGElement | null) => void;
+    onElementActivate?: (element: SVGElement) => void;
   } = $props();
 
   let viewport: HTMLDivElement;
@@ -35,6 +42,8 @@
   let activePointerId: number | null = null;
   let pointerX = 0;
   let pointerY = 0;
+  let pressedElement: SVGElement | null = null;
+  let hoveredElement = $state.raw<SVGElement | null>(null);
   let isPanning = $state(false);
   let hasRenderedSvg = false;
 
@@ -51,6 +60,8 @@
     node.addEventListener("pointermove", handlePointerMove);
     node.addEventListener("pointerup", stopPanning);
     node.addEventListener("pointercancel", stopPanning);
+    node.addEventListener("lostpointercapture", stopPanning);
+    node.addEventListener("pointerleave", clearHover);
     node.addEventListener("keydown", handleKeydown);
 
     return {
@@ -60,7 +71,10 @@
         node.removeEventListener("pointermove", handlePointerMove);
         node.removeEventListener("pointerup", stopPanning);
         node.removeEventListener("pointercancel", stopPanning);
+        node.removeEventListener("lostpointercapture", stopPanning);
+        node.removeEventListener("pointerleave", clearHover);
         node.removeEventListener("keydown", handleKeydown);
+        clearHover();
       },
     };
   }
@@ -92,6 +106,7 @@
   }
 
   function updateRenderedSvg(node: HTMLElement, value: string) {
+    clearHover();
     const centerRatioX = hasRenderedSvg
       ? (viewX + viewWidth / 2 - baseViewBox.x) / baseViewBox.width
       : 0.5;
@@ -199,19 +214,48 @@
     zoomAt(scale * zoomFactor, event.clientX, event.clientY);
   }
 
+  function interactiveElement(target: EventTarget | null) {
+    if (!(target instanceof Element)) return null;
+    const element = pickElement?.(target);
+    return element && svgElement?.contains(element) ? element : null;
+  }
+
+  function setHover(element: SVGElement | null) {
+    if (element === hoveredElement) return;
+    hoveredElement = element;
+    onElementHover?.(element);
+  }
+
+  function clearHover() {
+    setHover(null);
+  }
+
   function handlePointerDown(event: PointerEvent) {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (activePointerId !== null || event.button !== 0) return;
 
     event.preventDefault();
     activePointerId = event.pointerId;
     pointerX = event.clientX;
     pointerY = event.clientY;
-    isPanning = true;
+    pressedElement = interactiveElement(event.target);
+    isPanning = !pressedElement;
+    if (event.pointerType !== "touch") setHover(pressedElement);
     viewport.setPointerCapture(event.pointerId);
   }
 
   function handlePointerMove(event: PointerEvent) {
+    if (activePointerId === null) {
+      if (event.pointerType !== "touch") setHover(interactiveElement(event.target));
+      return;
+    }
     if (event.pointerId !== activePointerId) return;
+
+    if (pressedElement) {
+      if (Math.hypot(event.clientX - pointerX, event.clientY - pointerY) < CLICK_TOLERANCE) return;
+      pressedElement = null;
+      isPanning = true;
+      clearHover();
+    }
 
     const previousPoint = clientToSvg(pointerX, pointerY);
     const currentPoint = clientToSvg(event.clientX, event.clientY);
@@ -226,11 +270,23 @@
   function stopPanning(event: PointerEvent) {
     if (event.pointerId !== activePointerId) return;
 
+    const clicked = event.type === "pointerup" && pressedElement &&
+      Math.hypot(event.clientX - pointerX, event.clientY - pointerY) < CLICK_TOLERANCE &&
+      svgElement?.contains(pressedElement) ? pressedElement : null;
+
+    activePointerId = null;
+    pressedElement = null;
+    isPanning = false;
+
     if (viewport.hasPointerCapture(event.pointerId)) {
       viewport.releasePointerCapture(event.pointerId);
     }
-    activePointerId = null;
-    isPanning = false;
+    if (event.type === "pointerup" && event.pointerType !== "touch") {
+      setHover(interactiveElement(document.elementFromPoint(event.clientX, event.clientY)));
+    } else {
+      clearHover();
+    }
+    if (clicked) onElementActivate?.(clicked);
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -272,8 +328,10 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     use:attachViewport
-    class:cursor-grabbing={isPanning}
-    class="absolute inset-0 block h-full w-full touch-none cursor-grab overflow-hidden border-0 bg-transparent p-0 text-inherit select-none outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+    class={[
+      "absolute inset-0 block h-full w-full touch-none overflow-hidden border-0 bg-transparent p-0 text-inherit select-none outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+      isPanning ? "cursor-grabbing" : hoveredElement ? "cursor-pointer" : "cursor-grab",
+    ]}
     role="application"
     tabindex="0"
     aria-label={ariaLabel}
