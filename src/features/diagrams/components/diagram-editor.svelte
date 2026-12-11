@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Handle, Pane, PaneGroup } from "$lib/components/ui/resizable";
   import type { DiagramDocument } from "../diagram-document.svelte";
   import type { DiagramType } from "../diagram-types";
   import MermaidEditor from "./mermaid-editor.svelte";
@@ -19,25 +20,37 @@
 </script>
 
 {#if type === "mermaid"}
-  <section
-    class={editorHidden
-      ? "grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto xl:overflow-hidden"
-      : "grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto xl:grid-cols-[minmax(18rem,0.86fr)_minmax(22rem,1.14fr)] xl:overflow-hidden"}
+  <PaneGroup
+    direction="horizontal"
+    autoSaveId="diagram-workspace"
+    class="min-h-0 min-w-0 flex-1 max-xl:block! max-xl:space-y-3 max-xl:overflow-y-auto!"
   >
-    <div class:hidden={editorHidden} class="h-full min-h-[30rem] min-w-0 xl:min-h-0">
+    <Pane defaultSize={43} minSize={25} class={editorHidden ? "hidden" : "min-w-0 p-px"}>
       <MermaidEditor
         bind:value={document.source}
         initialValue={document.lastSavedSource}
       />
-    </div>
-    <MermaidPreview
-      source={document.source}
-      {config}
-      {editorHidden}
-      onToggleEditor={() => (editorHidden = !editorHidden)}
-      bind:isRendering={document.isRendering}
-      bind:renderError={document.renderError}
-      bind:renderedSvg={document.renderedSvg}
+    </Pane>
+    <Handle
+      withHandle
+      disabled={editorHidden}
+      aria-label="Resize editor and preview"
+      aria-orientation="vertical"
+      title="Drag to resize editor and preview"
+      class={editorHidden
+        ? "hidden"
+        : "hidden w-3 shrink-0 bg-transparent xl:flex [&>div]:bg-muted-foreground/50 hover:[&>div]:bg-foreground data-[active=pointer]:[&>div]:bg-foreground"}
     />
-  </section>
+    <Pane defaultSize={57} minSize={32} class="min-w-0 p-px">
+      <MermaidPreview
+        source={document.source}
+        {config}
+        {editorHidden}
+        onToggleEditor={() => (editorHidden = !editorHidden)}
+        bind:isRendering={document.isRendering}
+        bind:renderError={document.renderError}
+        bind:renderedSvg={document.renderedSvg}
+      />
+    </Pane>
+  </PaneGroup>
 {/if}
