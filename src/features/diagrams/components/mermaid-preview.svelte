@@ -153,7 +153,7 @@
         </Alert.Description>
       </Alert.Root>
     {:else if diagramSvg}
-      <div class:opacity-50={isRendering} class="z-10 h-full w-full transition-opacity">
+      <div class:opacity-50={isRendering} class="absolute inset-0 z-10 transition-opacity">
         <SvgViewport svg={diagramSvg} ariaLabel="Diagram preview" />
       </div>
     {:else}

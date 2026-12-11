@@ -107,6 +107,7 @@
     }
 
     const nextBaseViewBox = readViewBox(nextSvg);
+    nextSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
     baseViewBox = nextBaseViewBox;
     viewX =
       nextBaseViewBox.x +
@@ -277,12 +278,12 @@
     tabindex="0"
     aria-label={ariaLabel}
   >
-    <span class="svg-stage grid h-full w-full place-items-center p-6 sm:p-10">
-      <span
-        class="svg-content grid h-full w-full min-w-72 place-items-center"
+    <div class="h-full w-full p-6 pb-14 sm:px-10 sm:pt-10">
+      <div
+        class="svg-content h-full w-full"
         use:renderSvg={svg}
-      ></span>
-    </span>
+      ></div>
+    </div>
   </div>
 
   <Tooltip.Provider>
