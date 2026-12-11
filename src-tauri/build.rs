@@ -17,6 +17,8 @@ fn main() {
             "save_global_diagram_defaults",
             "list_ollama_models",
             "generate_diagram",
+            "get_diagram_chat_history",
+            "chat_about_diagram",
             "inspect_diagram_png",
             "save_diagram_png",
             "copy_diagram_png",

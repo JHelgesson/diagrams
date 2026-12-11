@@ -6,25 +6,56 @@ export interface OllamaSettings {
   model: string | null;
 }
 
-export interface AppSettings {
+export type AiProvider = "ollama" | "openAiCompatible";
+
+export interface OpenAiSettings {
+  enabled: boolean;
+  baseUrl: string;
+  model: string | null;
+}
+
+export interface AiSettings {
+  provider: AiProvider;
   ollama: OllamaSettings;
+  openAi: OpenAiSettings;
+}
+
+export interface AppSettings extends AiSettings {
   diagramDefaults: DiagramConfigOverrides;
+  hasOpenAiApiKey: boolean;
 }
 
 export interface OllamaModel {
   name: string;
 }
 
+export interface DiagramChatExchange {
+  question: string;
+  reply: string;
+  source: string;
+}
+
 export const settingsApi = {
   get: () => invoke<AppSettings>("get_settings"),
-  save: (settings: AppSettings) =>
-    invoke<AppSettings>("save_settings", { settings }),
+  save: (settings: AiSettings, apiKey?: string) =>
+    invoke<AppSettings>("save_settings", { settings, apiKey }),
   saveDiagramDefaults: (defaults: DiagramConfigOverrides) =>
     invoke<AppSettings>("save_global_diagram_defaults", { defaults }),
 };
+
+export function aiGenerationEnabled(settings: AiSettings) {
+  if (settings.provider === "openAiCompatible") {
+    return Boolean(settings.openAi.enabled && settings.openAi.baseUrl && settings.openAi.model);
+  }
+  return Boolean(settings.ollama.enabled && settings.ollama.model);
+}
 
 export const aiApi = {
   listModels: () => invoke<OllamaModel[]>("list_ollama_models"),
   generateDiagram: (description: string) =>
     invoke<string>("generate_diagram", { description }),
+  getDiagramChatHistory: (project: string, path: string) =>
+    invoke<DiagramChatExchange[]>("get_diagram_chat_history", { project, path }),
+  chatAboutDiagram: (project: string, path: string, source: string, question: string) =>
+    invoke<DiagramChatExchange[]>("chat_about_diagram", { project, path, source, question }),
 };

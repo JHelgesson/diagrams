@@ -81,7 +81,7 @@
             disabled={busy}
           />
           <p class="text-muted-foreground text-xs">
-            The selected local Ollama model will generate the initial Mermaid source.
+            The selected model will generate the initial Mermaid source.
           </p>
         </div>
       {/if}

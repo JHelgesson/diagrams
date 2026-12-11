@@ -1,12 +1,21 @@
 use super::{
+    chat_history::ChatHistory,
+    diagram_chat,
     error::AiError,
-    model::OllamaModel,
-    prompts::{build_prompt, clean_mermaid_response},
+    model::{ChatMessage, ChatRole, DiagramChatExchange, OllamaModel},
+    open_ai::{self, OpenAiTarget},
+    prompts::{build_prompt, clean_mermaid_response, DiagramPrompt},
 };
-use crate::features::settings::{commands::service as settings_service, model::AppSettings};
+use crate::features::{
+    projects::commands::service as project_service,
+    settings::{
+        commands::service as settings_service,
+        model::{AiProvider, AppSettings},
+    },
+};
 use ollama_rs::{generation::completion::request::GenerationRequest, models::ModelOptions, Ollama};
 use std::future::Future;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 #[tauri::command]
 pub async fn list_ollama_models() -> Result<Vec<OllamaModel>, AiError> {
@@ -23,24 +32,141 @@ pub async fn list_ollama_models() -> Result<Vec<OllamaModel>, AiError> {
 
 #[tauri::command]
 pub async fn generate_diagram(app: AppHandle, description: String) -> Result<String, AiError> {
-    let settings = settings_service(&app)
-        .map_err(|error| AiError::new(error.code, error.message))?
-        .get()
-        .map_err(|error| AiError::new(error.code, error.message))?;
-
-    generate_with(settings, &description, |model, prompt| async move {
-        let options = ModelOptions::default().temperature(0.2).num_predict(700);
-        let response = Ollama::default()
-            .generate(
-                GenerationRequest::new(model, prompt)
-                    .options(options)
-                    .think(false),
-            )
-            .await
-            .map_err(AiError::ollama)?;
-        Ok(response.response)
-    })
+    generate_with(
+        load_settings(&app)?,
+        &description,
+        |target, prompt| async move {
+            match target {
+                GenerationTarget::Ollama(model) => {
+                    let options = ModelOptions::default().temperature(0.2).num_predict(700);
+                    let response = Ollama::default()
+                        .generate(
+                            GenerationRequest::new(model, prompt.combined())
+                                .options(options)
+                                .think(false),
+                        )
+                        .await
+                        .map_err(AiError::ollama)?;
+                    Ok(response.response)
+                }
+                GenerationTarget::OpenAi(target) => open_ai::generate(target, prompt).await,
+            }
+        },
+    )
     .await
+}
+
+#[tauri::command]
+pub fn get_diagram_chat_history(
+    app: AppHandle,
+    project: String,
+    path: String,
+) -> Result<Vec<DiagramChatExchange>, AiError> {
+    diagram_history(&app, &project, &path)?.read()
+}
+
+#[tauri::command]
+pub async fn chat_about_diagram(
+    app: AppHandle,
+    project: String,
+    path: String,
+    source: String,
+    question: String,
+) -> Result<Vec<DiagramChatExchange>, AiError> {
+    let target = generation_target(load_settings(&app)?)?;
+    let history = diagram_history(&app, &project, &path)?;
+    let mut messages = history
+        .read()?
+        .into_iter()
+        .flat_map(|exchange| {
+            [
+                ChatMessage {
+                    role: ChatRole::User,
+                    content: exchange.question,
+                },
+                ChatMessage {
+                    role: ChatRole::Assistant,
+                    content: exchange.reply,
+                },
+            ]
+        })
+        .collect::<Vec<_>>();
+    messages.push(ChatMessage {
+        role: ChatRole::User,
+        content: question.clone(),
+    });
+    let reply = diagram_chat::complete(target, &source, messages).await?;
+    history.append(DiagramChatExchange {
+        question,
+        reply,
+        source,
+    })
+}
+
+fn diagram_history(app: &AppHandle, project: &str, path: &str) -> Result<ChatHistory, AiError> {
+    let diagram = project_service(app)
+        .and_then(|service| service.diagram_file(project, path))
+        .map_err(|error| AiError::new(error.code, error.message))?;
+    let directory = app.path().app_local_data_dir().map_err(|error| {
+        AiError::new(
+            "chatHistoryError",
+            format!("Could not locate the chat history directory: {error}"),
+        )
+    })?;
+    ChatHistory::for_diagram(&directory.join("diagram-chats"), &diagram)
+}
+
+fn load_settings(app: &AppHandle) -> Result<AppSettings, AiError> {
+    settings_service(app)
+        .and_then(|service| service.get())
+        .map_err(|error| AiError::new(error.code, error.message))
+}
+
+pub(crate) enum GenerationTarget {
+    Ollama(String),
+    OpenAi(OpenAiTarget),
+}
+
+fn generation_target(settings: AppSettings) -> Result<GenerationTarget, AiError> {
+    match settings.ai.provider {
+        AiProvider::Ollama => {
+            let ollama = settings.ai.ollama;
+            if !ollama.enabled {
+                return Err(AiError::new(
+                    "ollamaDisabled",
+                    "Ollama is disabled in settings.",
+                ));
+            }
+            let model = ollama
+                .model
+                .filter(|model| !model.trim().is_empty())
+                .ok_or_else(|| {
+                    AiError::new("modelNotSelected", "Select an Ollama model in settings.")
+                })?;
+            Ok(GenerationTarget::Ollama(model))
+        }
+        AiProvider::OpenAiCompatible => {
+            let open_ai = settings.ai.open_ai;
+            if !open_ai.enabled {
+                return Err(AiError::new(
+                    "openAiDisabled",
+                    "OpenAI-compatible generation is disabled in settings.",
+                ));
+            }
+            let endpoint = open_ai
+                .chat_endpoint()
+                .map_err(|message| AiError::new("invalidBaseUrl", message))?;
+            let model = open_ai
+                .model
+                .filter(|model| !model.trim().is_empty())
+                .ok_or_else(|| AiError::new("modelNotSelected", "Enter a model ID in settings."))?;
+            Ok(GenerationTarget::OpenAi(OpenAiTarget {
+                endpoint,
+                model,
+                api_key: open_ai.api_key,
+            }))
+        }
+    }
 }
 
 pub(crate) async fn generate_with<F, Fut>(
@@ -49,23 +175,12 @@ pub(crate) async fn generate_with<F, Fut>(
     generate: F,
 ) -> Result<String, AiError>
 where
-    F: FnOnce(String, String) -> Fut,
+    F: FnOnce(GenerationTarget, DiagramPrompt) -> Fut,
     Fut: Future<Output = Result<String, AiError>>,
 {
-    if !settings.ollama.enabled {
-        return Err(AiError::new(
-            "ollamaDisabled",
-            "Ollama is disabled in settings.",
-        ));
-    }
-
-    let model = settings
-        .ollama
-        .model
-        .filter(|model| !model.trim().is_empty())
-        .ok_or_else(|| AiError::new("modelNotSelected", "Select an Ollama model in settings."))?;
+    let target = generation_target(settings)?;
     let prompt = build_prompt(description.trim())?;
-    let response = generate(model, prompt).await?;
+    let response = generate(target, prompt).await?;
 
     clean_mermaid_response(&response)
 }

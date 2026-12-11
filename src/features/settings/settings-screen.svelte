@@ -10,11 +10,12 @@
   import { toast } from "svelte-sonner";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
+  import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import * as NativeSelect from "$lib/components/ui/native-select";
   import { Spinner } from "$lib/components/ui/spinner";
   import { Switch } from "$lib/components/ui/switch";
-  import { aiApi, settingsApi, type OllamaModel } from "@/api/settings";
+  import { aiApi, settingsApi, type AiProvider, type AppSettings, type OllamaModel } from "@/api/settings";
   import { errorMessage } from "@/api/projects";
   import DiagramConfigForm from "@/features/diagrams/components/diagram-config-form.svelte";
   import { ConfigAutosave } from "@/features/diagrams/config-autosave.svelte";
@@ -23,8 +24,19 @@
     type DiagramConfigOverrides,
   } from "@/features/diagrams/diagram-config";
 
-  let enabled = $state(false);
+  let provider = $state<AiProvider>("ollama");
+  let ollamaEnabled = $state(false);
   let selectedModel = $state("");
+  let openAi = $state({ enabled: false, baseUrl: "", model: "" });
+  let apiKey = $state("");
+  let removeApiKey = $state(false);
+  let savedKeyUrl = $state("");
+  let enabled = $derived(provider === "ollama" ? ollamaEnabled : openAi.enabled);
+  let openAiSelected = $derived(provider === "openAiCompatible");
+  let keyForCurrentUrl = $derived(Boolean(savedKeyUrl && openAi.baseUrl.trim().replace(/\/+$/, "") === savedKeyUrl));
+  let missingModel = $derived(openAiSelected
+    ? !openAi.baseUrl.trim() || !openAi.model.trim()
+    : !selectedModel);
   let models = $state<OllamaModel[]>([]);
   let loading = $state(true);
   let loadingModels = $state(false);
@@ -43,18 +55,27 @@
     await diagramAutosave.flush();
   });
 
+  function applyAiSettings(settings: AppSettings) {
+    provider = settings.provider;
+    ollamaEnabled = settings.ollama.enabled;
+    selectedModel = settings.ollama.model ?? "";
+    openAi = { ...settings.openAi, model: settings.openAi.model ?? "" };
+    savedKeyUrl = settings.hasOpenAiApiKey ? settings.openAi.baseUrl : "";
+    apiKey = "";
+    removeApiKey = false;
+  }
+
   async function loadSettings() {
     loading = true;
     diagramConfigLoaded = false;
     error = "";
     try {
       const settings = await settingsApi.get();
-      enabled = settings.ollama.enabled;
-      selectedModel = settings.ollama.model ?? "";
+      applyAiSettings(settings);
       diagramDefaults = settings.diagramDefaults;
       diagramAutosave.markSaved(diagramDefaults);
       diagramConfigLoaded = true;
-      if (enabled) await refreshModels();
+      if (provider === "ollama" && ollamaEnabled) await refreshModels();
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -86,13 +107,15 @@
     error = "";
     try {
       await diagramAutosave.flush();
-      await settingsApi.save({
+      const settings = await settingsApi.save({
+        provider,
         ollama: {
-          enabled,
+          enabled: ollamaEnabled,
           model: selectedModel || null,
         },
-        diagramDefaults,
-      });
+        openAi: { ...openAi, model: openAi.model.trim() || null },
+      }, openAiSelected ? (removeApiKey ? "" : apiKey.trim() || undefined) : undefined);
+      applyAiSettings(settings);
       toast.success("Settings saved");
     } catch (cause) {
       error = errorMessage(cause);
@@ -101,9 +124,19 @@
     }
   }
 
-  async function toggleOllama(nextEnabled: boolean) {
-    enabled = nextEnabled;
-    if (nextEnabled && models.length === 0) await refreshModels();
+  async function selectProvider(nextProvider: AiProvider) {
+    provider = nextProvider;
+    error = "";
+    if (provider === "ollama" && ollamaEnabled && models.length === 0) await refreshModels();
+  }
+
+  async function toggleGeneration(nextEnabled: boolean) {
+    if (openAiSelected) {
+      openAi.enabled = nextEnabled;
+    } else {
+      ollamaEnabled = nextEnabled;
+      if (ollamaEnabled && models.length === 0) await refreshModels();
+    }
   }
 
   $effect(() => {
@@ -120,7 +153,7 @@
       <div>
         <h1 class="text-lg font-semibold">Settings</h1>
         <p class="text-muted-foreground text-xs">
-          Configure local AI integration for Diagram Studio.
+          Configure AI generation for Mermaid diagrams.
         </p>
       </div>
     </header>
@@ -132,8 +165,8 @@
             <BotIcon class="size-5" />
           </div>
           <div>
-            <Card.Title>Ollama</Card.Title>
-            <Card.Description>Local server at localhost:11434</Card.Description>
+            <Card.Title>AI provider</Card.Title>
+            <Card.Description>Generate Mermaid source from a diagram description.</Card.Description>
           </div>
         </div>
       </Card.Header>
@@ -145,27 +178,67 @@
             Loading settings
           </div>
         {:else}
+          <div class="grid gap-2">
+            <Label for="ai-provider">Provider</Label>
+            <NativeSelect.Root
+              id="ai-provider"
+              value={provider}
+              disabled={saving}
+              onchange={(event) => selectProvider(event.currentTarget.value as AiProvider)}
+              class="w-full"
+            >
+              <NativeSelect.Option value="ollama">Ollama</NativeSelect.Option>
+              <NativeSelect.Option value="openAiCompatible">OpenAI-compatible</NativeSelect.Option>
+            </NativeSelect.Root>
+          </div>
+
           <div class="flex items-center justify-between gap-4 rounded-3xl border p-4">
             <div>
-              <Label for="ollama-enabled">Enable Ollama</Label>
+              <Label for="ai-enabled">Enable AI generation</Label>
               <p class="text-muted-foreground mt-1 text-xs">
                 Show AI generation when creating Mermaid diagrams.
               </p>
             </div>
             <Switch
-              id="ollama-enabled"
+              id="ai-enabled"
               checked={enabled}
-              onCheckedChange={toggleOllama}
+              disabled={saving}
+              onCheckedChange={toggleGeneration}
             />
           </div>
 
+          {#if openAiSelected}
+            <div class="grid gap-2">
+              <Label for="open-ai-base-url">Base URL</Label>
+              <Input id="open-ai-base-url" type="url" bind:value={openAi.baseUrl} disabled={saving}
+                oninput={() => { removeApiKey = false; }}
+                placeholder="https://api.openai.com/v1" />
+              <p class="text-muted-foreground text-xs">Use the API root. Include <code>/v1</code> when the service requires it.</p>
+            </div>
+            <div class="grid gap-2">
+              <Label for="open-ai-model">Model ID</Label>
+              <Input id="open-ai-model" bind:value={openAi.model} disabled={saving} spellcheck={false} />
+            </div>
+            <div class="grid gap-2">
+              <Label for="open-ai-api-key">API key (optional)</Label>
+              <Input id="open-ai-api-key" type="password" bind:value={apiKey} disabled={saving || removeApiKey}
+                autocomplete="new-password" placeholder={keyForCurrentUrl ? "Saved API key" : "Enter an API key"} />
+              <p class="text-muted-foreground text-xs">The key is saved in this app's local settings. A remote endpoint receives your diagram description when you generate a diagram.</p>
+              {#if keyForCurrentUrl}
+                <Button type="button" size="sm" variant="ghost" class="justify-self-start" disabled={saving}
+                  onclick={() => { removeApiKey = !removeApiKey; apiKey = ""; }}>
+                  {removeApiKey ? "Keep saved API key" : "Remove saved API key"}
+                </Button>
+              {/if}
+            </div>
+          {:else}
           <div class="grid gap-2">
             <div class="flex items-center justify-between gap-3">
               <Label for="ollama-model">Local model</Label>
               <Button
                 variant="ghost"
                 size="xs"
-                disabled={!enabled || loadingModels}
+                disabled={!enabled || loadingModels || saving}
                 onclick={refreshModels}
               >
                 <RefreshCwIcon class={loadingModels ? "animate-spin" : ""} />
@@ -176,7 +249,7 @@
               id="ollama-model"
               bind:value={selectedModel}
               class="w-full"
-              disabled={!enabled || loadingModels}
+              disabled={!enabled || loadingModels || saving}
               aria-label="Ollama model"
             >
               <NativeSelect.Option value="">
@@ -194,6 +267,7 @@
               </p>
             {/if}
           </div>
+          {/if}
         {/if}
 
         {#if error}
@@ -203,7 +277,7 @@
 
       <Card.Footer class="justify-end border-t">
         <Button
-          disabled={loading || saving || (enabled && !selectedModel)}
+          disabled={loading || saving || (enabled && missingModel)}
           onclick={saveSettings}
         >
           {#if saving}

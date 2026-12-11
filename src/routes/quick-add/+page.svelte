@@ -10,7 +10,7 @@
   import { Spinner } from "$lib/components/ui/spinner";
   import { Textarea } from "$lib/components/ui/textarea";
   import { errorMessage, projectsApi, type Project } from "@/api/projects";
-  import { settingsApi } from "@/api/settings";
+  import { aiGenerationEnabled, settingsApi } from "@/api/settings";
   import {
     QUICK_ADD_OPENED_EVENT,
     shellApi,
@@ -51,9 +51,7 @@
         availableProjects.some((item) => item.name === currentProject)
           ? currentProject
           : (availableProjects[0]?.name ?? "");
-      aiEnabled = Boolean(
-        settings.ollama.enabled && settings.ollama.model,
-      );
+      aiEnabled = aiGenerationEnabled(settings);
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -75,7 +73,7 @@
             status === "creating"
               ? "Creating diagram file..."
               : status === "generating"
-                ? "Generating Mermaid source with Ollama..."
+                ? "Generating Mermaid source..."
                 : "Saving generated source...";
         },
       });

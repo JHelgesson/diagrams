@@ -10,7 +10,18 @@ struct DiagramPrompts {
     user_template: String,
 }
 
-pub fn build_prompt(description: &str) -> Result<String, AiError> {
+pub struct DiagramPrompt {
+    pub system: String,
+    pub user: String,
+}
+
+impl DiagramPrompt {
+    pub fn combined(self) -> String {
+        format!("{}\n\n{}", self.system, self.user)
+    }
+}
+
+pub fn build_prompt(description: &str) -> Result<DiagramPrompt, AiError> {
     let prompts: DiagramPrompts = serde_json::from_str(PROMPTS_JSON).map_err(|error| {
         AiError::new(
             "invalidPrompts",
@@ -18,13 +29,12 @@ pub fn build_prompt(description: &str) -> Result<String, AiError> {
         )
     })?;
 
-    Ok(format!(
-        "{}\n\n{}",
-        prompts.system,
-        prompts
+    Ok(DiagramPrompt {
+        system: prompts.system,
+        user: prompts
             .user_template
-            .replace("{{description}}", description)
-    ))
+            .replace("{{description}}", description),
+    })
 }
 
 pub fn clean_mermaid_response(response: &str) -> Result<String, AiError> {
@@ -46,7 +56,7 @@ pub fn clean_mermaid_response(response: &str) -> Result<String, AiError> {
     if without_fence.is_empty() {
         return Err(AiError::new(
             "emptyResponse",
-            "Ollama returned an empty diagram.",
+            "The model returned an empty diagram.",
         ));
     }
 

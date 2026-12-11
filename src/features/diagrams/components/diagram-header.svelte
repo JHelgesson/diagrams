@@ -1,6 +1,7 @@
 <script lang="ts">
   import NetworkIcon from "@lucide/svelte/icons/network";
   import ClipboardIcon from "@lucide/svelte/icons/clipboard";
+  import MessageSquareIcon from "@lucide/svelte/icons/message-square";
   import DownloadIcon from "@lucide/svelte/icons/download";
   import Settings2Icon from "@lucide/svelte/icons/settings-2";
   import { Badge } from "$lib/components/ui/badge";
@@ -22,6 +23,8 @@
     onExport,
     onCopy,
     onConfigure,
+    chatOpen = false,
+    onChat,
   }: {
     projectName: string;
     diagramPath: string;
@@ -35,6 +38,8 @@
     onExport?: () => void;
     onCopy?: () => void;
     onConfigure?: () => void;
+    chatOpen?: boolean;
+    onChat?: () => void;
   } = $props();
 
   let statusLabel = $derived(
@@ -59,6 +64,13 @@
   </div>
 
   <div class="flex items-center gap-2">
+    {#if onChat}
+      <Button variant={chatOpen ? "secondary" : "outline"} size="sm" onclick={onChat}
+        aria-label="Diagram chat" aria-expanded={chatOpen}>
+        <MessageSquareIcon class="size-3.5" />
+        <span class="hidden sm:inline">Chat</span>
+      </Button>
+    {/if}
     <Button
       variant="outline"
       size="icon-sm"

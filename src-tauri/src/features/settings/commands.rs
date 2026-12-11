@@ -1,6 +1,6 @@
 use super::{
     error::SettingsError,
-    model::{AppSettings, DiagramConfigOverrides},
+    model::{AiSettings, DiagramConfigOverrides, SettingsView},
     service::SettingsService,
 };
 use tauri::{AppHandle, Manager};
@@ -14,20 +14,23 @@ pub(crate) fn service(app: &AppHandle) -> Result<SettingsService, SettingsError>
 }
 
 #[tauri::command]
-pub fn get_settings(app: AppHandle) -> Result<AppSettings, SettingsError> {
-    service(&app)?.get()
+pub fn get_settings(app: AppHandle) -> Result<SettingsView, SettingsError> {
+    Ok(service(&app)?.get()?.into())
 }
 
 #[tauri::command]
-pub fn save_settings(app: AppHandle, settings: AppSettings) -> Result<AppSettings, SettingsError> {
-    service(&app)?.save(&settings)?;
-    Ok(settings)
+pub fn save_settings(
+    app: AppHandle,
+    settings: AiSettings,
+    api_key: Option<String>,
+) -> Result<SettingsView, SettingsError> {
+    Ok(service(&app)?.save_ai_settings(settings, api_key)?.into())
 }
 
 #[tauri::command]
 pub fn save_global_diagram_defaults(
     app: AppHandle,
     defaults: DiagramConfigOverrides,
-) -> Result<AppSettings, SettingsError> {
-    service(&app)?.save_diagram_defaults(defaults)
+) -> Result<SettingsView, SettingsError> {
+    Ok(service(&app)?.save_diagram_defaults(defaults)?.into())
 }

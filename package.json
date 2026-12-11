@@ -23,6 +23,8 @@
     "@tiptap/extension-bubble-menu": "^3.26.1",
     "@tiptap/pm": "^3.26.1",
     "@tiptap/starter-kit": "^3.26.1",
+    "dompurify": "3.5.1",
+    "marked": "16.4.2",
     "mermaid": "^12.4.1"
   },
   "devDependencies": {

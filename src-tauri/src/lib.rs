@@ -11,6 +11,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(shell::AppState::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             shell::setup(app)?;
@@ -42,6 +43,8 @@ pub fn run() {
             settings::commands::save_global_diagram_defaults,
             ai::commands::list_ollama_models,
             ai::commands::generate_diagram,
+            ai::commands::get_diagram_chat_history,
+            ai::commands::chat_about_diagram,
             export::commands::inspect_diagram_png,
             export::commands::save_diagram_png,
             export::commands::copy_diagram_png,

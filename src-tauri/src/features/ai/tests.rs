@@ -1,15 +1,58 @@
 use super::{
-    commands::generate_with,
+    commands::{generate_with, GenerationTarget},
+    diagram_chat::build_messages,
     error::AiError,
+    model::{ChatMessage, ChatRole},
+    open_ai,
     prompts::{build_prompt, clean_mermaid_response},
 };
-use crate::features::settings::model::{AppSettings, OllamaSettings};
+
+#[test]
+fn diagram_chat_includes_the_current_source_and_keeps_previous_turns() {
+    let source = "flowchart LR\n A[\"Ready\"] --> B";
+    let messages = build_messages(
+        source,
+        vec![
+            ChatMessage {
+                role: ChatRole::User,
+                content: "What is step A?".into(),
+            },
+            ChatMessage {
+                role: ChatRole::Assistant,
+                content: "It is the start.".into(),
+            },
+            ChatMessage {
+                role: ChatRole::User,
+                content: "Rename it to Start.".into(),
+            },
+        ],
+    )
+    .unwrap();
+    assert!(matches!(messages[0].role, ChatRole::System));
+    assert_eq!(messages[1].content, "What is step A?");
+    assert_eq!(messages[2].content, "It is the start.");
+    assert!(messages[3]
+        .content
+        .contains(&serde_json::json!(source).to_string()));
+    assert!(messages[3].content.ends_with("Rename it to Start."));
+}
+use crate::features::settings::model::{
+    AiProvider, AiSettings, AppSettings, OllamaSettings, OpenAiSettings,
+};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpListener,
+    time::Duration,
+};
 
 fn enabled_settings() -> AppSettings {
     AppSettings {
-        ollama: OllamaSettings {
-            enabled: true,
-            model: Some("test-model:latest".into()),
+        ai: AiSettings {
+            ollama: OllamaSettings {
+                enabled: true,
+                model: Some("test-model:latest".into()),
+            },
+            ..Default::default()
         },
         ..Default::default()
     }
@@ -17,7 +60,9 @@ fn enabled_settings() -> AppSettings {
 
 #[test]
 fn builds_prompt_from_bundled_template() {
-    let prompt = build_prompt("API connected to PostgreSQL").unwrap();
+    let prompt = build_prompt("API connected to PostgreSQL")
+        .unwrap()
+        .combined();
 
     assert!(prompt.contains("API connected to PostgreSQL"));
     assert!(prompt.contains("Mermaid"));
@@ -48,9 +93,11 @@ fn generates_with_selected_model_and_cleans_response() {
     let result = tauri::async_runtime::block_on(generate_with(
         enabled_settings(),
         "A calls B",
-        |model, prompt| async move {
-            assert_eq!(model, "test-model:latest");
-            assert!(prompt.contains("A calls B"));
+        |provider, prompt| async move {
+            assert!(
+                matches!(provider, GenerationTarget::Ollama(model) if model == "test-model:latest")
+            );
+            assert!(prompt.user.contains("A calls B"));
             Ok("```mermaid\nflowchart LR\n  A --> B\n```".into())
         },
     ))
@@ -74,9 +121,12 @@ fn rejects_disabled_ollama_without_calling_client() {
 #[test]
 fn rejects_missing_model_without_calling_client() {
     let settings = AppSettings {
-        ollama: OllamaSettings {
-            enabled: true,
-            model: None,
+        ai: AiSettings {
+            ollama: OllamaSettings {
+                enabled: true,
+                model: None,
+            },
+            ..Default::default()
         },
         ..Default::default()
     };
@@ -86,6 +136,81 @@ fn rejects_missing_model_without_calling_client() {
     .unwrap_err();
 
     assert_eq!(error.code, "modelNotSelected");
+}
+
+#[test]
+fn open_ai_compatible_generation_uses_the_configured_endpoint_and_optional_key() {
+    for api_key in [None, Some("synthetic-test-key")] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            assert!(request_line.starts_with("POST /custom/v1/chat/completions "));
+
+            let mut authorization = None;
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
+                    break;
+                }
+                match header.trim_end().split_once(':') {
+                    Some((name, value)) if name.eq_ignore_ascii_case("authorization") => {
+                        authorization = Some(value.trim().to_owned());
+                    }
+                    Some((name, value)) if name.eq_ignore_ascii_case("content-length") => {
+                        length = value.trim().parse().unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(authorization, api_key.map(|key| format!("Bearer {key}")));
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["model"], "fixture-model");
+            assert_eq!(request["stream"], false);
+            assert_eq!(request["messages"][0]["role"], "system");
+            assert!(request["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("A calls B"));
+            let body = serde_json::json!({"choices": [{"message": {"content": "```mermaid\nflowchart LR\n A --> B\n```"}}]}).to_string();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let settings = AppSettings {
+            ai: AiSettings {
+                provider: AiProvider::OpenAiCompatible,
+                open_ai: OpenAiSettings {
+                    enabled: true,
+                    base_url: format!("http://{address}/custom/v1/"),
+                    model: Some("fixture-model".into()),
+                    api_key: api_key.map(str::to_owned),
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let source = tauri::async_runtime::block_on(generate_with(
+            settings,
+            "  A calls B  ",
+            |target, prompt| async move {
+                let GenerationTarget::OpenAi(target) = target else {
+                    panic!("expected OpenAI-compatible provider")
+                };
+                open_ai::generate(target, prompt).await
+            },
+        ))
+        .unwrap();
+        assert_eq!(source, "flowchart LR\n A --> B");
+        server.join().unwrap();
+    }
 }
 
 #[test]

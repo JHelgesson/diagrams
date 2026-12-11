@@ -18,6 +18,8 @@ permissions = [
   "allow-save-global-diagram-defaults",
   "allow-list-ollama-models",
   "allow-generate-diagram",
+  "allow-get-diagram-chat-history",
+  "allow-chat-about-diagram",
   "allow-inspect-diagram-png",
   "allow-save-diagram-png",
   "allow-copy-diagram-png",

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chat-about-diagram"
+description = "Enables the chat_about_diagram command without any pre-configured scope."
+commands.allow = ["chat_about_diagram"]
+
+[[permission]]
+identifier = "deny-chat-about-diagram"
+description = "Denies the chat_about_diagram command without any pre-configured scope."
+commands.deny = ["chat_about_diagram"]

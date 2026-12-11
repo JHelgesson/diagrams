@@ -11,7 +11,7 @@ import {
   defaultDiagramExtension,
   diagramHref,
 } from "@/features/diagrams/diagram-types";
-import { settingsApi } from "@/api/settings";
+import { aiGenerationEnabled, settingsApi } from "@/api/settings";
 import { toast } from "svelte-sonner";
 import type { QuickAddResult } from "@/api/shell";
 import { createDiagram } from "./diagram-creation";
@@ -48,9 +48,7 @@ export class ProjectFilesController {
   refreshSettings = async () => {
     try {
       const settings = await settingsApi.get();
-      this.aiEnabled = Boolean(
-        settings.ollama.enabled && settings.ollama.model,
-      );
+      this.aiEnabled = aiGenerationEnabled(settings);
     } catch {
       this.aiEnabled = false;
     }
@@ -163,7 +161,7 @@ export class ProjectFilesController {
                       status === "creating"
                         ? "Creating diagram file..."
                         : status === "generating"
-                          ? "Generating Mermaid source with Ollama..."
+                          ? "Generating Mermaid source..."
                           : "Saving generated source...";
                   },
                 },

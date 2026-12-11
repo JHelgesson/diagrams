@@ -5,13 +5,14 @@
   import * as Sheet from "$lib/components/ui/sheet";
   import { toast } from "svelte-sonner";
   import DiagramEditor from "./components/diagram-editor.svelte";
+  import DiagramChat from "./components/diagram-chat.svelte";
   import DiagramHeader from "./components/diagram-header.svelte";
   import PngExportDialog from "./components/png-export-dialog.svelte";
   import { DiagramDocument } from "./diagram-document.svelte";
   import { getDiagramDefinition } from "./diagram-types";
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
   import { errorMessage, exportApi, projectsApi } from "@/api/projects";
-  import { settingsApi } from "@/api/settings";
+  import { aiGenerationEnabled, settingsApi } from "@/api/settings";
   import DiagramConfigForm from "./components/diagram-config-form.svelte";
   import { ConfigAutosave } from "./config-autosave.svelte";
   import {
@@ -33,6 +34,9 @@
   let exportOpen = $state(false);
   let copying = $state(false);
   let configOpen = $state(false);
+  let chatEnabled = $state(false);
+  let chatOpen = $state(false);
+  let diagramEditor = $state<ReturnType<typeof DiagramEditor>>();
   let configLoading = $state(true);
   let configLoaded = $state(false);
   let configLoadError = $state("");
@@ -65,6 +69,7 @@
         projectsApi.getDiagramConfig(projectName),
       ]);
       globalDefaults = settings.diagramDefaults;
+      chatEnabled = aiGenerationEnabled(settings);
       projectDefaults = manifest.defaults;
       diagramOverrides = manifest.diagrams[diagramPath] ?? {};
       configAutosave.markSaved(diagramOverrides);
@@ -139,6 +144,8 @@
   onExport={() => (exportOpen = true)}
   onCopy={copyImage}
   onConfigure={() => (configOpen = true)}
+  {chatOpen}
+  onChat={chatEnabled && document.loadedPath === diagramPath ? () => (chatOpen = !chatOpen) : undefined}
 />
 
 <PngExportDialog
@@ -193,7 +200,11 @@
   {/if}
 
   {#if definition && document.loadedPath === diagramPath}
-    <DiagramEditor type={definition.type} {document} config={resolvedConfig} />
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
+      <DiagramEditor bind:this={diagramEditor} type={definition.type} {document} config={resolvedConfig} />
+      <DiagramChat open={chatOpen} {projectName} {diagramPath} source={document.source} onClose={() => (chatOpen = false)}
+        onApply={(source) => diagramEditor?.replaceSource(source) ?? false} />
+    </div>
   {:else if document.loading}
     <section class="grid flex-1 place-items-center">
       <p class="text-muted-foreground text-sm">Loading diagram...</p>

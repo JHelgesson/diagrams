@@ -14,7 +14,7 @@ KumiDiagrams is a desktop application for creating and organizing Mermaid diagra
 - **Editor autocomplete** - the app detects the diagram type and suggests Mermaid identifiers, keywords, and directions. Currently supported for flowcharts, sequence diagrams, state diagrams, and ER diagrams.
 - **Appearance configuration** - global, project-level, and per-diagram settings for theme, font, background, Mermaid look, and connection curves.
 - **PNG export** - save a diagram as a PNG file or copy the rendered image to the clipboard.
-- **Optional local AI** - Ollama integration can generate initial Mermaid source from a description without sending data to external services.
+- **Optional AI** - Generate initial Mermaid source with local Ollama or an OpenAI-compatible endpoint.
 
 ## Icons
 
@@ -90,15 +90,16 @@ pnpm tauri dev    # desktop app in development mode
 pnpm tauri build  # desktop app and installers
 ```
 
-## Ollama AI Configuration
+## AI Configuration
 
-AI is optional. To use it:
+Select a provider in **Settings**, enable AI generation, and save your settings.
 
-1. Start a local Ollama server at `localhost:11434`.
-2. Pull the model you want to use in Ollama.
-3. Open the app settings.
-4. Enable Ollama and select a model from the list.
-5. When creating a new diagram, enter a description and the app will generate initial Mermaid source.
+- **Ollama** connects to the local server at `localhost:11434`. Pull a model in Ollama and select it from the list.
+- **OpenAI-compatible** uses the API base URL (such as `https://api.openai.com/v1`), a model ID, and an API key if the endpoint requires one. The key is stored in the local settings file at `~/.kumi-diagrams/config.json`.
+
+Enter a description when creating a diagram to generate its initial Mermaid source. A remote endpoint receives the description and the generation instructions.
+
+Open **Chat** in an existing diagram to ask questions or request changes. Each message includes the current Mermaid source. Use **Apply to diagram** to update the file with a proposed change.
 
 ## Project Data
 

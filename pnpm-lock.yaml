@@ -35,6 +35,12 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.26.1
         version: 3.26.1
+      dompurify:
+        specifier: 3.5.1
+        version: 3.5.1
+      marked:
+        specifier: 16.4.2
+        version: 16.4.2
       mermaid:
         specifier: ^12.4.1
         version: 12.4.1

@@ -37,7 +37,12 @@
   }
 
   function setEditorContent(source: string) {
-    editor?.commands.setContent(`<pre><code>${escapeHtml(source)}</code></pre>`);
+    return editor?.commands.setContent(`<pre><code>${escapeHtml(source)}</code></pre>`) ?? false;
+  }
+
+  export function replaceSource(source: string) {
+    closeAutocomplete();
+    return setEditorContent(source);
   }
 
   function resetDiagram() {

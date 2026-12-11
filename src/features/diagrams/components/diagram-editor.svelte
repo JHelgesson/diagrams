@@ -17,6 +17,11 @@
   } = $props();
 
   let editorHidden = $state(false);
+  let sourceEditor = $state<ReturnType<typeof MermaidEditor>>();
+
+  export function replaceSource(source: string) {
+    return sourceEditor?.replaceSource(source) ?? false;
+  }
 </script>
 
 {#if type === "mermaid"}
@@ -27,6 +32,7 @@
   >
     <Pane defaultSize={43} minSize={25} class={editorHidden ? "hidden" : "min-w-0 p-px"}>
       <MermaidEditor
+        bind:this={sourceEditor}
         bind:value={document.source}
         initialValue={document.lastSavedSource}
       />

@@ -111,9 +111,7 @@ impl ProjectService {
     }
 
     pub fn read_diagram(&self, project: &str, path: &str) -> Result<String, ProjectError> {
-        let project_root = self.project_root(project)?;
-        let file = self.existing_entry(&project_root, path, EntryKind::File)?;
-        validate_diagram_path(&file)?;
+        let file = self.diagram_file(project, path)?;
         read_text_file(&file).map_err(|error| ProjectError::io("read diagram", error))
     }
 
@@ -123,10 +121,15 @@ impl ProjectService {
         path: &str,
         content: &str,
     ) -> Result<(), ProjectError> {
+        let file = self.diagram_file(project, path)?;
+        write_text_file(&file, content).map_err(|error| ProjectError::io("write diagram", error))
+    }
+
+    pub(crate) fn diagram_file(&self, project: &str, path: &str) -> Result<PathBuf, ProjectError> {
         let project_root = self.project_root(project)?;
         let file = self.existing_entry(&project_root, path, EntryKind::File)?;
         validate_diagram_path(&file)?;
-        write_text_file(&file, content).map_err(|error| ProjectError::io("write diagram", error))
+        Ok(file)
     }
 
     pub fn get_diagram_config(&self, project: &str) -> Result<ProjectDiagramConfig, ProjectError> {

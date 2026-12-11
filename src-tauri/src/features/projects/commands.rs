@@ -8,7 +8,7 @@ use super::{
 use crate::features::settings::model::DiagramConfigOverrides;
 use tauri::{AppHandle, Manager};
 
-fn service(app: &AppHandle) -> Result<ProjectService, ProjectError> {
+pub(crate) fn service(app: &AppHandle) -> Result<ProjectService, ProjectError> {
     let home = app
         .path()
         .home_dir()
