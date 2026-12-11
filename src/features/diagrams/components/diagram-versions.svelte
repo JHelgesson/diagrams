@@ -5,6 +5,7 @@
   import { errorMessage, projectsApi, type DiagramVersion } from "@/api/projects";
   import type { ResolvedDiagramConfig } from "../diagram-config";
   import DiagramComparison from "./diagram-comparison.svelte";
+  import DiagramComparisonDialog from "./diagram-comparison-dialog.svelte";
 
   let { open = $bindable(false), project, path, source, config, onRestore }: {
     open?: boolean;
@@ -62,16 +63,15 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="flex max-h-[92dvh] flex-col gap-4 overflow-hidden sm:max-w-5xl"
-    escapeKeydownBehavior={working ? "ignore" : "close"} interactOutsideBehavior={working ? "ignore" : "close"} showCloseButton={!working}>
-    <Dialog.Header class="shrink-0 pr-10">
-      <Dialog.Title>Version history</Dialog.Title>
-      <Dialog.Description>Compare local snapshots with the current diagram.</Dialog.Description>
-    </Dialog.Header>
-
-    <div class="min-h-0 overflow-y-auto p-px" aria-busy={working}>
+  <DiagramComparisonDialog
+    title="Version history"
+    description="Compare local snapshots with the current diagram."
+    busy={working}
+    {error}
+  >
+    {#snippet toolbar()}
       {#if selected}
-        <label class="mb-3 grid gap-1 text-xs font-medium">
+        <label class="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium">
           Saved version
           <select class="bg-background max-w-full rounded-lg border px-2 py-1.5 text-xs"
             value={selected.id} disabled={working} onchange={(event) => (selectedId = Number(event.currentTarget.value))}>
@@ -80,21 +80,23 @@
             {/each}
           </select>
         </label>
-        <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
-      {:else if working}
-        <p class="text-muted-foreground py-5 text-xs" role="status">Loading versions…</p>
-      {:else if !error}
-        <p class="text-muted-foreground py-5 text-xs">No saved versions yet.</p>
       {/if}
-      {#if error}<p class="text-destructive mt-3 text-xs" role="alert">{error}</p>{/if}
-    </div>
+    {/snippet}
 
-    <Dialog.Footer class="shrink-0">
+    {#if selected}
+      <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
+    {:else if working}
+      <p class="text-muted-foreground py-5 text-xs" role="status">Loading versions…</p>
+    {:else if !error}
+      <p class="text-muted-foreground py-5 text-xs">No saved versions yet.</p>
+    {/if}
+
+    {#snippet actions()}
       <Button variant="outline" onclick={save} disabled={working}>Save snapshot</Button>
       {#if selected}
         {@const version = selected}
         <Button onclick={() => restore(version)} disabled={working || version.source === source}>Restore this version</Button>
       {/if}
-    </Dialog.Footer>
-  </Dialog.Content>
+    {/snippet}
+  </DiagramComparisonDialog>
 </Dialog.Root>

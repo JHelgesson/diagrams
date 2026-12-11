@@ -17,6 +17,7 @@
   import { parseChatMarkdown, type ChatPart, type ProposalIssue } from "../chat-markdown";
   import type { ResolvedDiagramConfig } from "../diagram-config";
   import DiagramComparison from "./diagram-comparison.svelte";
+  import DiagramComparisonDialog from "./diagram-comparison-dialog.svelte";
 
   type Proposal = { code: string; source: string; applied?: boolean };
   type AssistantPart = Extract<ChatPart, { kind: "markdown" }> | { kind: "proposal" | "example"; proposal: Proposal };
@@ -337,28 +338,20 @@
 <Dialog.Root open={Boolean(reviewing)} onOpenChange={(open) => { if (!open && !applying) reviewing = undefined; }}>
   {#if reviewing}
     {@const proposal = reviewing}
-    <Dialog.Content class="bg-background text-foreground inset-0 flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 shadow-none ring-0 sm:max-w-none dark:ring-0 data-open:animate-none data-closed:animate-none"
-      escapeKeydownBehavior={applying ? "ignore" : "close"} interactOutsideBehavior={applying ? "ignore" : "close"} showCloseButton={!applying}>
-      <Dialog.Header class="shrink-0 border-b px-3 py-3 pr-14 sm:px-5 sm:pr-14">
-        <Dialog.Title>Review AI changes</Dialog.Title>
-        <Dialog.Description>Applying this proposal replaces the whole source and saves a snapshot of the current diagram.</Dialog.Description>
-      </Dialog.Header>
-      <div class="min-h-0 flex-1 overflow-y-auto p-3 sm:px-5">
-        <DiagramComparison before={source} after={proposal.code} {config} afterTitle="Proposed diagram" fillHeight />
-      </div>
-      <div class="bg-muted/25 shrink-0 border-t px-3 py-3 sm:px-5">
-        {#if reviewError}
-          <p class="text-destructive mb-2 text-xs" role="alert">{reviewError}</p>
-        {:else if proposal.source !== source && !applying}
-          <p class="text-destructive mb-2 text-xs" role="alert">The source has changed since this suggestion.</p>
-        {/if}
-        <Dialog.Footer class="flex-row flex-wrap justify-end">
-          <Button variant="outline" onclick={() => (reviewing = undefined)} disabled={applying}>Cancel</Button>
-          <Button onclick={() => apply(proposal)} disabled={applying || proposal.source !== source}>
-            {#if applying}<Spinner class="size-3.5" />{/if}Apply full diagram
-          </Button>
-        </Dialog.Footer>
-      </div>
-    </Dialog.Content>
+    {@const stale = proposal.source !== source}
+    <DiagramComparisonDialog
+      title="Review AI changes"
+      description="Applying this proposal replaces the whole source and saves a snapshot of the current diagram."
+      busy={applying}
+      error={reviewError || (stale && !applying ? "The source has changed since this suggestion." : "")}
+    >
+      <DiagramComparison before={source} after={proposal.code} {config} afterTitle="Proposed diagram" />
+      {#snippet actions()}
+        <Button variant="outline" onclick={() => (reviewing = undefined)} disabled={applying}>Cancel</Button>
+        <Button onclick={() => apply(proposal)} disabled={applying || stale}>
+          {#if applying}<Spinner class="size-3.5" />{/if}Apply full diagram
+        </Button>
+      {/snippet}
+    </DiagramComparisonDialog>
   {/if}
 </Dialog.Root>
