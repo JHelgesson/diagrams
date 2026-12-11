@@ -132,7 +132,7 @@
         This project has no diagrams.
       </p>
     {:else}
-      <div role="tree" aria-label="Project files">
+      <div role="tree" aria-label="Project files" class="select-none">
         {#each tree as node (node.path)}
           <ProjectTreeNode
             {node}

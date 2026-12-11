@@ -147,8 +147,6 @@
   {projectName}
   {diagramPath}
   diagramType={definition?.label ?? "Unsupported"}
-  isRendering={document.isRendering}
-  hasError={Boolean(document.renderError)}
   saveStatus={document.saveStatus}
   canExport={!document.isRendering &&
     !document.renderError &&

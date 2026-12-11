@@ -4,7 +4,6 @@
   import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
   import { onMount } from "svelte";
   import * as Alert from "$lib/components/ui/alert";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import { Spinner } from "$lib/components/ui/spinner";
@@ -135,7 +134,11 @@
 
     {#if !compact}
     <Card.Action class="flex items-center gap-2">
-      <Badge variant="secondary">Auto-render</Badge>
+      {#if isRendering && diagram && !renderError}
+        <span class="text-muted-foreground flex items-center gap-1.5 text-xs" role="status">
+          <Spinner class="size-3.5" aria-hidden="true" /> Rendering…
+        </span>
+      {/if}
       <Tooltip.Provider>
         <Tooltip.Root>
           <Tooltip.Trigger>
