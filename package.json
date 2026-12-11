@@ -20,7 +20,7 @@
     "@tiptap/extension-bubble-menu": "^3.26.1",
     "@tiptap/pm": "^3.26.1",
     "@tiptap/starter-kit": "^3.26.1",
-    "mermaid": "^11.15.0"
+    "mermaid": "^12.4.1"
   },
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.2.8",
