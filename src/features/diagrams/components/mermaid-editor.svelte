@@ -11,6 +11,7 @@
     type MermaidCompletionItem,
   } from "../mermaid-autocomplete";
   import { MermaidHighlighting } from "../mermaid-highlighting";
+  import { MermaidLineNumbers } from "../mermaid-line-numbers";
 
   let {
     value = $bindable(),
@@ -25,6 +26,7 @@
   let completionItems = $state<MermaidCompletionItem[]>([]);
   let activeCompletionIndex = $state(0);
   let completionPopupStyle = $state("");
+  let lineNumberDigits = $derived(String(value.split("\n").length).length);
   let suppressNextAutocomplete = false;
 
   function escapeHtml(source: string) {
@@ -179,6 +181,7 @@
           },
         }),
         MermaidHighlighting,
+        MermaidLineNumbers,
       ],
       content: `<pre><code>${escapeHtml(value)}</code></pre>`,
       autofocus: "end",
@@ -221,14 +224,12 @@
     </Card.Action>
   </Card.Header>
 
-  <Card.Content class="grid min-h-0 flex-1 grid-cols-[2.75rem_minmax(0,1fr)] p-0">
+  <Card.Content class="min-h-0 min-w-0 flex-1 overflow-auto p-0">
     <div
-      aria-hidden="true"
-      class="text-muted-foreground/60 border-r bg-muted/20 pt-7 text-center text-[0.65rem]"
-    >
-      01
-    </div>
-    <div class="min-w-0 overflow-auto p-6" bind:this={editorElement}></div>
+      class="mermaid-editor-surface relative min-h-full"
+      style:--line-number-digits={lineNumberDigits}
+      bind:this={editorElement}
+    ></div>
   </Card.Content>
 
   <Card.Footer
@@ -266,13 +267,33 @@
 {/if}
 
 <style>
+  .mermaid-editor-surface {
+    --mermaid-gutter-width: max(2.75rem, calc(var(--line-number-digits) * .5rem + 1.25rem));
+    --mermaid-source-line-height: calc(0.78rem * 1.85);
+  }
+
+  .mermaid-editor-surface::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--mermaid-gutter-width);
+    border-inline-end: 1px solid var(--border);
+    background: color-mix(in oklab, var(--muted) 20%, transparent);
+    pointer-events: none;
+  }
+
   :global(.mermaid-source) {
     --mermaid-comment: #657079;
     --mermaid-keyword: #6d3eaa;
     --mermaid-string: #006d64;
     --mermaid-number: #964516;
     --mermaid-name: #315998;
+    position: relative;
     min-height: 100%;
+    padding: 1.5rem;
+    padding-inline-start: calc(var(--mermaid-gutter-width) + 1.5rem);
+    font: 0.78rem / var(--mermaid-source-line-height) var(--font-mono);
     outline: none;
     caret-color: var(--primary);
   }
@@ -292,9 +313,22 @@
     background: transparent;
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    line-height: 1.85;
+    line-height: var(--mermaid-source-line-height);
     white-space: pre-wrap;
     word-break: normal;
+  }
+
+  :global(.mermaid-source .mermaid-line-number) {
+    position: absolute;
+    inset-inline-start: 0;
+    width: var(--mermaid-gutter-width);
+    padding-inline-end: 0.65rem;
+    color: var(--muted-foreground);
+    font-size: 0.65rem;
+    line-height: var(--mermaid-source-line-height);
+    text-align: end;
+    user-select: none;
+    pointer-events: none;
   }
 
   :global(.mermaid-source code) {
