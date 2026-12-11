@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TestWrapper from "./diagram-config-form.test-wrapper.svelte";
 
 const mermaidMocks = vi.hoisted(() => ({
@@ -17,7 +17,14 @@ vi.mock("mermaid", () => ({
 describe("DiagramConfigForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it("re-renders the preview when a setting changes", async () => {
     render(TestWrapper);

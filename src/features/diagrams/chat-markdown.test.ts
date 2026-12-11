@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import { parseChatMarkdown } from "./chat-markdown";
+import { describe, expect, it, vi } from "vitest";
+import { parseChatMarkdown, type ChatPart } from "./chat-markdown";
+
+const markdownHtml = (parts: ChatPart[]) => parts.map((part) => part.kind === "markdown" ? part.html : "").join("");
+const reviewable = (parts: ChatPart[]) => parts.filter((part) => part.kind !== "markdown");
 
 describe("parseChatMarkdown", () => {
-  it("formats assistant replies with lists, emphasis, links and code", () => {
-    const { html } = parseChatMarkdown([
+  it("formats assistant replies with lists, emphasis, links and code", async () => {
+    const { parts } = await parseChatMarkdown([
       "## Bokning",
       "",
       "1. **Tillgängliga tider**",
@@ -19,6 +22,7 @@ describe("parseChatMarkdown", () => {
       "- [x] Bekräftat",
     ].join("\n"));
 
+    const html = markdownHtml(parts);
     expect(html).toContain("<h2>Bokning</h2>");
     expect(html).toContain("<ol>");
     expect(html).toContain("<strong>Tillgängliga tider</strong>");
@@ -32,8 +36,8 @@ describe("parseChatMarkdown", () => {
     expect(fragment.content.querySelector("input[type=checkbox]:checked:disabled")).not.toBeNull();
   });
 
-  it("keeps raw HTML as text and does not load images or unsafe links", () => {
-    const { html } = parseChatMarkdown([
+  it("keeps raw HTML as text and does not load images or unsafe links", async () => {
+    const { parts } = await parseChatMarkdown([
       '<img src="https://example.com/track" onerror="alert(1)">',
       "",
       "![Diagram](https://example.com/track)",
@@ -42,6 +46,7 @@ describe("parseChatMarkdown", () => {
       "[Local](file:///private/tmp/file)",
     ].join("\n"));
 
+    const html = markdownHtml(parts);
     expect(html).toContain("&lt;img");
     expect(html).toContain("Diagram");
     expect(html).toContain("Unsafe");
@@ -49,24 +54,114 @@ describe("parseChatMarkdown", () => {
     expect(html).not.toContain("href=");
   });
 
-  it("extracts one complete Mermaid block and formats the surrounding text", () => {
-    const { html, proposedCode } = parseChatMarkdown("**Ändring**\n\n~~~mermaid\nflowchart LR\nA --> B\n~~~\n\n*Klart*.");
+  it("extracts one explicit, valid replacement alongside prose and examples", async () => {
+    const validateReplacement = vi.fn(async () => true);
+    const code = 'flowchart LR\nA["Vänta…"] --> B';
+    const { parts, issue } = await parseChatMarkdown([
+      "**Ändring**", "", "```mermaid", "sequenceDiagram\n  participant A\n  ...", "```", "",
+      "~~~mermaid replace", code, "~~~", "", "*Klart*.",
+    ].join("\n"), { validateReplacement });
 
-    expect(proposedCode).toBe("flowchart LR\nA --> B");
+    const html = markdownHtml(parts);
+    expect(reviewable(parts)).toEqual([{ kind: "proposal", code }]);
+    expect(issue).toBeUndefined();
+    expect(validateReplacement).toHaveBeenCalledExactlyOnceWith(code);
     expect(html).toContain("<strong>Ändring</strong>");
     expect(html).toContain("<em>Klart</em>");
-    expect(html).not.toContain("<pre>");
+    expect(html).toContain("<pre><code>sequenceDiagram");
+    expect(html).not.toContain("Vänta");
   });
 
   it.each([
-    "````markdown\n```mermaid\nflowchart LR\nA --> B\n```\n````",
-    "```mermaid\nflowchart LR\nA --> B",
-    "```mermaid\nflowchart LR\nA --> B\n```\n\n```mmd\nflowchart LR\nA --> C\n```",
-  ])("displays nested, incomplete or multiple Mermaid fences as code", (content) => {
-    const { html, proposedCode } = parseChatMarkdown(content);
+    "````markdown\n```mermaid replace\nflowchart LR\nA --> B\n```\n````",
+    "```mermaid replace\nflowchart LR\nA --> B",
+    "```mermaid replace\nflowchart LR\nA --> B\n```\n\n```mmd replace\nflowchart LR\nA --> C\n```",
+  ])("keeps nested, unclosed or ambiguous replacement blocks as plain code", async (content) => {
+    const validateReplacement = vi.fn(async () => true);
+    const { parts } = await parseChatMarkdown(content, { validateReplacement });
 
-    expect(proposedCode).toBeUndefined();
+    const html = markdownHtml(parts);
+    expect(reviewable(parts)).toHaveLength(0);
+    expect(validateReplacement).not.toHaveBeenCalled();
     expect(html).toContain("<pre><code>");
     expect(html).toContain("flowchart LR");
+  });
+
+  it.each(["  ...", "  …", "  %% remaining messages unchanged", "  %% resten av diagrammet är oförändrat"])(
+    "blocks a proposed replacement with the omission marker %s",
+    async (placeholder) => {
+      const validateReplacement = vi.fn(async () => true);
+      const { parts, issue } = await parseChatMarkdown(
+        ["```mermaid replace", "sequenceDiagram", "  participant A", placeholder, "```"].join("\n"),
+        { validateReplacement },
+      );
+
+      expect(reviewable(parts)).toHaveLength(0);
+      expect(issue).toBe("excerpt");
+      expect(validateReplacement).not.toHaveBeenCalled();
+      expect(markdownHtml(parts)).toContain(placeholder.trim());
+    },
+  );
+
+  it("reports incomplete legacy markup as an excerpt", async () => {
+    const { issue, parts } = await parseChatMarkdown("```mermaid\nsequenceDiagram\n  participant A\n  ...\n```");
+    expect(issue).toBe("excerpt");
+    expect(reviewable(parts)).toHaveLength(0);
+  });
+
+  it("keeps interrupted or syntactically invalid output visible without an action", async () => {
+    const content = "```mermaid replace\nsequenceDiagram\n  participant A\n```";
+    const validateReplacement = vi.fn(async () => false);
+
+    const interrupted = await parseChatMarkdown(content, { interrupted: true, validateReplacement });
+    expect(interrupted.issue).toBe("interrupted");
+    expect(reviewable(interrupted.parts)).toHaveLength(0);
+    expect(markdownHtml(interrupted.parts)).toContain("participant A");
+    expect(validateReplacement).not.toHaveBeenCalled();
+
+    const invalid = await parseChatMarkdown(content, { validateReplacement });
+    expect(invalid.issue).toBe("invalid");
+    expect(reviewable(invalid.parts)).toHaveLength(0);
+    expect(markdownHtml(invalid.parts)).toContain("participant A");
+  });
+
+  it("offers manual review of each ordinary Mermaid block in an otherwise conversational reply", async () => {
+    const first = "flowchart LR\nA --> B";
+    const second = "flowchart LR\nA --> C";
+    const validateReplacement = vi.fn(async () => true);
+    const { parts, issue } = await parseChatMarkdown([
+      "**First option**", "", "```mermaid", first, "```", "",
+      "**Second option**", "", "```mermaid", second, "```",
+    ].join("\n"), { validateReplacement });
+
+    expect(parts).toEqual([
+      { kind: "markdown", html: "<p><strong>First option</strong></p>" },
+      { kind: "example", code: first },
+      { kind: "markdown", html: "<p><strong>Second option</strong></p>" },
+      { kind: "example", code: second },
+    ]);
+    expect(issue).toBeUndefined();
+    expect(validateReplacement).not.toHaveBeenCalled();
+  });
+
+  it("promotes a single ordinary block in propose mode after validating it", async () => {
+    const code = "flowchart LR\nA --> B";
+    const content = `\`\`\`mermaid\n${code}\n\`\`\``;
+    const validateReplacement = vi.fn(async () => true);
+    const { parts, issue } = await parseChatMarkdown(content, { mode: "propose", validateReplacement });
+
+    expect(parts).toEqual([{ kind: "proposal", code }]);
+    expect(issue).toBeUndefined();
+    expect(validateReplacement).toHaveBeenCalledExactlyOnceWith(code);
+  });
+
+  it("does not choose among several unmarked blocks in propose mode", async () => {
+    const { parts, issue } = await parseChatMarkdown(
+      "```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nflowchart LR\nA --> C\n```",
+      { mode: "propose" },
+    );
+
+    expect(issue).toBe("ambiguous");
+    expect(reviewable(parts).map(({ kind }) => kind)).toEqual(["example", "example"]);
   });
 });

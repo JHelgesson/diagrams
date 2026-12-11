@@ -1,17 +1,20 @@
 <script lang="ts">
   import { onNavigate } from "$app/navigation";
   import { onMount } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { Button } from "$lib/components/ui/button";
+  import { Pane, PaneGroup } from "$lib/components/ui/resizable";
   import * as Sheet from "$lib/components/ui/sheet";
   import { toast } from "svelte-sonner";
   import DiagramEditor from "./components/diagram-editor.svelte";
   import DiagramChat from "./components/diagram-chat.svelte";
   import DiagramHeader from "./components/diagram-header.svelte";
+  import DiagramVersions from "./components/diagram-versions.svelte";
   import PngExportDialog from "./components/png-export-dialog.svelte";
   import { DiagramDocument } from "./diagram-document.svelte";
   import { getDiagramDefinition } from "./diagram-types";
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
-  import { errorMessage, exportApi, projectsApi } from "@/api/projects";
+  import { errorMessage, exportApi, projectsApi, type VersionReason } from "@/api/projects";
   import { aiGenerationEnabled, settingsApi } from "@/api/settings";
   import DiagramConfigForm from "./components/diagram-config-form.svelte";
   import { ConfigAutosave } from "./config-autosave.svelte";
@@ -34,8 +37,10 @@
   let exportOpen = $state(false);
   let copying = $state(false);
   let configOpen = $state(false);
+  let versionsOpen = $state(false);
   let chatEnabled = $state(false);
   let chatOpen = $state(false);
+  const stackedChat = new MediaQuery("width < 64rem");
   let diagramEditor = $state<ReturnType<typeof DiagramEditor>>();
   let configLoading = $state(true);
   let configLoaded = $state(false);
@@ -88,6 +93,14 @@
       configAutosave.flush(),
     ]);
     return documentSaved && configSaved;
+  }
+
+  async function replaceWithCheckpoint(expected: string, replacement: string, reason: VersionReason) {
+    if (document.source !== expected) throw new Error("The diagram has changed. Open the comparison again.");
+    await projectsApi.saveVersion(projectName, diagramPath, expected, reason);
+    if (document.source !== expected) throw new Error("The diagram has changed. Open the comparison again.");
+    if (!diagramEditor?.replaceSource(replacement)) throw new Error("The diagram editor is unavailable.");
+    if (!(await document.flushSave())) throw new Error("The new source is in the editor. Retry saving it from the workspace.");
   }
 
   onMount(() => {
@@ -144,9 +157,13 @@
   onExport={() => (exportOpen = true)}
   onCopy={copyImage}
   onConfigure={() => (configOpen = true)}
+  onHistory={document.loadedPath === diagramPath ? () => (versionsOpen = true) : undefined}
   {chatOpen}
   onChat={chatEnabled && document.loadedPath === diagramPath ? () => (chatOpen = !chatOpen) : undefined}
 />
+
+<DiagramVersions bind:open={versionsOpen} project={projectName} path={diagramPath} source={document.source}
+  config={resolvedConfig} onRestore={(expected, replacement) => replaceWithCheckpoint(expected, replacement, "beforeRestore")} />
 
 <PngExportDialog
   bind:open={exportOpen}
@@ -200,11 +217,18 @@
   {/if}
 
   {#if definition && document.loadedPath === diagramPath}
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
-      <DiagramEditor bind:this={diagramEditor} type={definition.type} {document} config={resolvedConfig} />
-      <DiagramChat open={chatOpen} {projectName} {diagramPath} source={document.source} onClose={() => (chatOpen = false)}
-        onApply={(source) => diagramEditor?.replaceSource(source) ?? false} />
-    </div>
+    <PaneGroup
+      direction={stackedChat.current ? "vertical" : "horizontal"}
+      keyboardResizeBy={4}
+      class="min-h-0 min-w-0 flex-1"
+    >
+      <Pane order={1} minSize={30} class="flex min-h-0 min-w-0">
+        <DiagramEditor bind:this={diagramEditor} type={definition.type} {document} config={resolvedConfig} />
+      </Pane>
+      <DiagramChat open={chatOpen} stacked={stackedChat.current} {projectName} {diagramPath}
+        source={document.source} config={resolvedConfig} onClose={() => (chatOpen = false)}
+        onApply={(expected, replacement) => replaceWithCheckpoint(expected, replacement, "beforeAi")} />
+    </PaneGroup>
   {:else if document.loading}
     <section class="grid flex-1 place-items-center">
       <p class="text-muted-foreground text-sm">Loading diagram...</p>

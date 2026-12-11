@@ -2,7 +2,7 @@ use super::{
     commands::{generate_with, GenerationTarget},
     diagram_chat::build_messages,
     error::AiError,
-    model::{ChatMessage, ChatRole},
+    model::{ChatMessage, ChatRole, DiagramChatMode},
     open_ai,
     prompts::{build_prompt, clean_mermaid_response},
 };
@@ -26,15 +26,38 @@ fn diagram_chat_includes_the_current_source_and_keeps_previous_turns() {
                 content: "Rename it to Start.".into(),
             },
         ],
+        DiagramChatMode::Ask,
     )
     .unwrap();
     assert!(matches!(messages[0].role, ChatRole::System));
+    assert!(messages[0].content.contains("```mermaid replace"));
+    assert!(!messages[0]
+        .content
+        .contains("The user selected Propose change"));
     assert_eq!(messages[1].content, "What is step A?");
     assert_eq!(messages[2].content, "It is the start.");
     assert!(messages[3]
         .content
         .contains(&serde_json::json!(source).to_string()));
     assert!(messages[3].content.ends_with("Rename it to Start."));
+}
+
+#[test]
+fn diagram_chat_tells_the_model_when_the_user_selected_propose_change() {
+    let messages = build_messages(
+        "flowchart LR\nA --> B",
+        vec![ChatMessage {
+            role: ChatRole::User,
+            content: "Add C".into(),
+        }],
+        DiagramChatMode::Propose,
+    )
+    .unwrap();
+    assert!(matches!(messages[0].role, ChatRole::System));
+    assert!(messages[0]
+        .content
+        .contains("The user selected Propose change"));
+    assert!(messages[1].content.ends_with("Add C"));
 }
 use crate::features::settings::model::{
     AiProvider, AiSettings, AppSettings, OllamaSettings, OpenAiSettings,

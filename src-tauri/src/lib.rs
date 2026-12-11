@@ -32,6 +32,8 @@ pub fn run() {
             commands::list_project_tree,
             commands::read_diagram,
             commands::write_diagram,
+            commands::list_diagram_versions,
+            commands::save_diagram_version,
             commands::get_project_diagram_config,
             commands::save_project_diagram_defaults,
             commands::save_diagram_overrides,

@@ -4,6 +4,7 @@
   import MessageSquareIcon from "@lucide/svelte/icons/message-square";
   import DownloadIcon from "@lucide/svelte/icons/download";
   import Settings2Icon from "@lucide/svelte/icons/settings-2";
+  import HistoryIcon from "@lucide/svelte/icons/history";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -23,6 +24,7 @@
     onExport,
     onCopy,
     onConfigure,
+    onHistory,
     chatOpen = false,
     onChat,
   }: {
@@ -38,6 +40,7 @@
     onExport?: () => void;
     onCopy?: () => void;
     onConfigure?: () => void;
+    onHistory?: () => void;
     chatOpen?: boolean;
     onChat?: () => void;
   } = $props();
@@ -69,6 +72,11 @@
         aria-label="Diagram chat" aria-expanded={chatOpen}>
         <MessageSquareIcon class="size-3.5" />
         <span class="hidden sm:inline">Chat</span>
+      </Button>
+    {/if}
+    {#if onHistory}
+      <Button variant="outline" size="icon-sm" onclick={onHistory} aria-label="Version history" title="Version history">
+        <HistoryIcon class="size-3.5" aria-hidden="true" />
       </Button>
     {/if}
     <Button

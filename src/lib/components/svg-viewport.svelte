@@ -2,6 +2,7 @@
   import MinusIcon from "@lucide/svelte/icons/minus";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import ScanIcon from "@lucide/svelte/icons/scan";
+  import MapIcon from "@lucide/svelte/icons/map";
   import { Button } from "$lib/components/ui/button";
   import * as ButtonGroup from "$lib/components/ui/button-group";
   import * as Tooltip from "$lib/components/ui/tooltip";
@@ -11,6 +12,8 @@
   const SCALE_STEP = 0.2;
   const KEYBOARD_PAN_RATIO = 0.06;
   const CLICK_TOLERANCE = 4;
+  const FIT_MARGIN = 16;
+  const CONTROLS_INSET = 12;
 
   type ViewBox = {
     x: number;
@@ -25,33 +28,92 @@
     pickElement,
     onElementHover,
     onElementActivate,
+    selectedElement,
+    enableMinimap = false,
   }: {
     svg: string;
     ariaLabel?: string;
     pickElement?: (target: Element) => SVGElement | null;
     onElementHover?: (element: SVGElement | null) => void;
     onElementActivate?: (element: SVGElement) => void;
+    selectedElement?: (svg: SVGSVGElement) => SVGElement | undefined;
+    enableMinimap?: boolean;
   } = $props();
 
   let viewport: HTMLDivElement;
+  let viewportWidth = $state(0);
+  let viewportHeight = $state(0);
+  let controlsWidth = $state(0);
+  let controlsHeight = $state(0);
   let svgElement = $state<SVGSVGElement | null>(null);
   let baseViewBox = $state<ViewBox>({ x: 0, y: 0, width: 1, height: 1 });
   let scale = $state(1);
-  let viewX = $state(0);
-  let viewY = $state(0);
+  // Keep the pan offset relative to the diagram when it is rendered again or the pane resizes.
+  let panX = $state(0);
+  let panY = $state(0);
   let activePointerId: number | null = null;
   let pointerX = 0;
   let pointerY = 0;
   let pressedElement: SVGElement | null = null;
   let hoveredElement = $state.raw<SVGElement | null>(null);
   let isPanning = $state(false);
-  let hasRenderedSvg = false;
+  let showMinimap = $state(false);
+  let minimapSvg = $state<SVGSVGElement>();
+  let minimapImage = $state("");
+  let minimapPointer: number | null = null;
 
   let scalePercent = $derived(Math.round(scale * 100));
   let canZoomIn = $derived(scale < MAX_SCALE);
   let canZoomOut = $derived(scale > MIN_SCALE);
-  let viewWidth = $derived(baseViewBox.width / scale);
-  let viewHeight = $derived(baseViewBox.height / scale);
+  let fittedViewBox = $derived.by((): ViewBox => {
+    if (!viewportWidth || !viewportHeight) return baseViewBox;
+
+    const horizontalMargin = Math.min(FIT_MARGIN, viewportWidth / 4);
+    const verticalMargin = Math.min(FIT_MARGIN, viewportHeight / 4);
+    const availableWidth = viewportWidth - 2 * horizontalMargin;
+    const widthScale = availableWidth / baseViewBox.width;
+    const centeredScale = Math.min(widthScale, (viewportHeight - 2 * verticalMargin) / baseViewBox.height);
+    const diagramRight = (viewportWidth + baseViewBox.width * centeredScale) / 2;
+    const diagramBottom = (viewportHeight + baseViewBox.height * centeredScale) / 2;
+    const controlsTop = viewportHeight - CONTROLS_INSET - controlsHeight;
+    const controlsLeft = viewportWidth - CONTROLS_INSET - controlsWidth;
+
+    // Keep the controls clear at fit zoom only when the centered diagram would reach that corner.
+    const reachesControls = controlsWidth > 0 && controlsHeight > 0 && controlsTop > 2 * verticalMargin &&
+      diagramRight > controlsLeft - horizontalMargin && diagramBottom > controlsTop - verticalMargin;
+    const bottom = (reachesControls ? controlsTop : viewportHeight) - verticalMargin;
+    const fitScale = Math.min(widthScale, (bottom - verticalMargin) / baseViewBox.height);
+    const width = viewportWidth / fitScale;
+
+    return {
+      x: baseViewBox.x + (baseViewBox.width - width) / 2,
+      y: baseViewBox.y + baseViewBox.height / 2 - (verticalMargin + bottom) / (2 * fitScale),
+      width,
+      height: viewportHeight / fitScale,
+    };
+  });
+  let viewWidth = $derived(fittedViewBox.width / scale);
+  let viewHeight = $derived(fittedViewBox.height / scale);
+  let centerX = $derived(fittedViewBox.x + fittedViewBox.width / 2 + panX * baseViewBox.width);
+  let centerY = $derived(fittedViewBox.y + fittedViewBox.height / 2 + panY * baseViewBox.height);
+  let overviewX = $derived(Math.max(baseViewBox.x, centerX - viewWidth / 2));
+  let overviewY = $derived(Math.max(baseViewBox.y, centerY - viewHeight / 2));
+  let overviewWidth = $derived(Math.max(0, Math.min(baseViewBox.x + baseViewBox.width, centerX + viewWidth / 2) - overviewX));
+  let overviewHeight = $derived(Math.max(0, Math.min(baseViewBox.y + baseViewBox.height, centerY + viewHeight / 2) - overviewY));
+
+  $effect(() => {
+    const node = svgElement && selectedElement?.(svgElement);
+    if (!node) return;
+    node.classList.add("svg-source-selected");
+    return () => node.classList.remove("svg-source-selected");
+  });
+
+  $effect(() => {
+    if (!enableMinimap || !showMinimap || !svg) return;
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    minimapImage = url;
+    return () => URL.revokeObjectURL(url);
+  });
 
   function attachViewport(node: HTMLDivElement) {
     viewport = node;
@@ -107,12 +169,6 @@
 
   function updateRenderedSvg(node: HTMLElement, value: string) {
     clearHover();
-    const centerRatioX = hasRenderedSvg
-      ? (viewX + viewWidth / 2 - baseViewBox.x) / baseViewBox.width
-      : 0.5;
-    const centerRatioY = hasRenderedSvg
-      ? (viewY + viewHeight / 2 - baseViewBox.y) / baseViewBox.height
-      : 0.5;
 
     node.innerHTML = value;
     const nextSvg = node.querySelector<SVGSVGElement>("svg");
@@ -121,19 +177,9 @@
       return;
     }
 
-    const nextBaseViewBox = readViewBox(nextSvg);
+    baseViewBox = readViewBox(nextSvg);
     nextSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-    baseViewBox = nextBaseViewBox;
-    viewX =
-      nextBaseViewBox.x +
-      centerRatioX * nextBaseViewBox.width -
-      nextBaseViewBox.width / scale / 2;
-    viewY =
-      nextBaseViewBox.y +
-      centerRatioY * nextBaseViewBox.height -
-      nextBaseViewBox.height / scale / 2;
     svgElement = nextSvg;
-    hasRenderedSvg = true;
   }
 
   function renderSvg(node: HTMLElement, value: string) {
@@ -155,7 +201,7 @@
 
     svgElement.setAttribute(
       "viewBox",
-      `${viewX} ${viewY} ${viewWidth} ${viewHeight}`,
+      `${centerX - viewWidth / 2} ${centerY - viewHeight / 2} ${viewWidth} ${viewHeight}`,
     );
   });
 
@@ -181,15 +227,9 @@
     const cursor = clientToSvg(clientX, clientY);
     if (!cursor) return;
 
-    const ratioX = Math.min(1, Math.max(0, (cursor.x - viewX) / viewWidth));
-    const ratioY = Math.min(1, Math.max(0, (cursor.y - viewY) / viewHeight));
-    const anchorX = viewX + ratioX * viewWidth;
-    const anchorY = viewY + ratioY * viewHeight;
-    const nextViewWidth = baseViewBox.width / clampedScale;
-    const nextViewHeight = baseViewBox.height / clampedScale;
-
-    viewX = anchorX - ratioX * nextViewWidth;
-    viewY = anchorY - ratioY * nextViewHeight;
+    const centerShift = 1 - scale / clampedScale;
+    panX += (cursor.x - centerX) * centerShift / baseViewBox.width;
+    panY += (cursor.y - centerY) * centerShift / baseViewBox.height;
     scale = clampedScale;
   }
 
@@ -204,8 +244,35 @@
 
   function fitView() {
     scale = 1;
-    viewX = baseViewBox.x;
-    viewY = baseViewBox.y;
+    panX = 0;
+    panY = 0;
+  }
+
+  function centerOn(x: number, y: number) {
+    const { x: left, y: top, width, height } = baseViewBox;
+    const targetX = Math.min(left + width, Math.max(left, x));
+    const targetY = Math.min(top + height, Math.max(top, y));
+    panX = (targetX - (fittedViewBox.x + fittedViewBox.width / 2)) / width;
+    panY = (targetY - (fittedViewBox.y + fittedViewBox.height / 2)) / height;
+  }
+
+  function moveFromMinimap(event: PointerEvent) {
+    if (event.pointerId !== minimapPointer) return;
+    const matrix = minimapSvg?.getScreenCTM();
+    if (!matrix) return;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    if (Number.isFinite(point.x) && Number.isFinite(point.y)) centerOn(point.x, point.y);
+  }
+
+  function startMinimapDrag(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+    if (minimapPointer !== null || event.button !== 0) return;
+    minimapPointer = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    moveFromMinimap(event);
+  }
+
+  function stopMinimapDrag(event: PointerEvent) {
+    if (minimapPointer === event.pointerId) minimapPointer = null;
   }
 
   function handleWheel(event: WheelEvent) {
@@ -261,8 +328,8 @@
     const currentPoint = clientToSvg(event.clientX, event.clientY);
     if (!previousPoint || !currentPoint) return;
 
-    viewX -= currentPoint.x - previousPoint.x;
-    viewY -= currentPoint.y - previousPoint.y;
+    panX -= (currentPoint.x - previousPoint.x) / baseViewBox.width;
+    panY -= (currentPoint.y - previousPoint.y) / baseViewBox.height;
     pointerX = event.clientX;
     pointerY = event.clientY;
   }
@@ -306,19 +373,19 @@
         break;
       case "ArrowLeft":
         event.preventDefault();
-        viewX += viewWidth * KEYBOARD_PAN_RATIO;
+        panX += viewWidth * KEYBOARD_PAN_RATIO / baseViewBox.width;
         break;
       case "ArrowRight":
         event.preventDefault();
-        viewX -= viewWidth * KEYBOARD_PAN_RATIO;
+        panX -= viewWidth * KEYBOARD_PAN_RATIO / baseViewBox.width;
         break;
       case "ArrowUp":
         event.preventDefault();
-        viewY += viewHeight * KEYBOARD_PAN_RATIO;
+        panY += viewHeight * KEYBOARD_PAN_RATIO / baseViewBox.height;
         break;
       case "ArrowDown":
         event.preventDefault();
-        viewY -= viewHeight * KEYBOARD_PAN_RATIO;
+        panY -= viewHeight * KEYBOARD_PAN_RATIO / baseViewBox.height;
         break;
     }
   }
@@ -328,6 +395,8 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     use:attachViewport
+    bind:clientWidth={viewportWidth}
+    bind:clientHeight={viewportHeight}
     class={[
       "absolute inset-0 block h-full w-full touch-none overflow-hidden border-0 bg-transparent p-0 text-inherit select-none outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
       isPanning ? "cursor-grabbing" : hoveredElement ? "cursor-pointer" : "cursor-grab",
@@ -336,84 +405,118 @@
     tabindex="0"
     aria-label={ariaLabel}
   >
-    <div class="h-full w-full p-6 pb-14 sm:px-10 sm:pt-10">
-      <div
-        class="svg-content h-full w-full"
-        use:renderSvg={svg}
-      ></div>
-    </div>
+    <div class="svg-content h-full w-full" use:renderSvg={svg}></div>
   </div>
 
+  {#if enableMinimap && showMinimap}
+    <button type="button" class="border-border bg-background/95 focus-visible:ring-ring absolute right-3 top-3 z-20 h-24 w-36 touch-none cursor-crosshair overflow-hidden rounded-xl border p-1 shadow-sm focus-visible:ring-2 sm:h-28 sm:w-44"
+      aria-label="Navigate minimap" title="Click or drag to move the viewport"
+      onpointerdown={startMinimapDrag} onpointermove={moveFromMinimap} onpointerup={stopMinimapDrag}
+      onpointercancel={stopMinimapDrag} onlostpointercapture={stopMinimapDrag} onkeydown={handleKeydown}
+      onclick={(event) => { if (event.detail === 0) centerOn(baseViewBox.x + baseViewBox.width / 2, baseViewBox.y + baseViewBox.height / 2); }}>
+      <svg bind:this={minimapSvg} viewBox={`${baseViewBox.x} ${baseViewBox.y} ${baseViewBox.width} ${baseViewBox.height}`} class="h-full w-full" aria-hidden="true">
+        {#if minimapImage}
+          <image href={minimapImage} x={baseViewBox.x} y={baseViewBox.y} width={baseViewBox.width} height={baseViewBox.height} />
+        {/if}
+        <rect x={overviewX} y={overviewY} width={overviewWidth} height={overviewHeight} vector-effect="non-scaling-stroke"
+          class="fill-primary/15 stroke-ring" stroke-width="2" />
+      </svg>
+    </button>
+  {/if}
+
   <Tooltip.Provider>
-    <ButtonGroup.Root
-      class="absolute right-3 bottom-3 z-20 overflow-hidden rounded-4xl bg-background/95 shadow-md backdrop-blur"
-      aria-label="SVG zoom controls"
+    <div
+      class="absolute z-20"
+      style:right={`${CONTROLS_INSET}px`}
+      style:bottom={`${CONTROLS_INSET}px`}
+      bind:clientWidth={controlsWidth}
+      bind:clientHeight={controlsHeight}
     >
-      <Tooltip.Root>
-        <Tooltip.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="outline"
-              size="icon-sm"
-              disabled={!canZoomOut}
-              onclick={() => zoomFromCenter(-SCALE_STEP)}
-              aria-label="Zoom out"
-            >
-              <MinusIcon aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip.Trigger>
-        <Tooltip.Content>Zoom out</Tooltip.Content>
-      </Tooltip.Root>
-
-      <div
-        class="border-border flex min-w-14 items-center justify-center border-y bg-background px-2 text-[0.65rem] font-medium tabular-nums"
-        aria-live="polite"
-        aria-label={`Zoom ${scalePercent}%`}
+      <ButtonGroup.Root
+        class="overflow-hidden rounded-4xl bg-background/95 shadow-md backdrop-blur"
+        aria-label="SVG zoom controls"
       >
-        {scalePercent}%
-      </div>
+        {#if enableMinimap}
+          <Button variant="outline" size="icon-sm" onclick={() => (showMinimap = !showMinimap)}
+            aria-label="Minimap" title={showMinimap ? "Hide minimap" : "Show minimap"} aria-pressed={showMinimap}>
+            <MapIcon aria-hidden="true" />
+          </Button>
+        {/if}
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="outline"
+                size="icon-sm"
+                disabled={!canZoomOut}
+                onclick={() => zoomFromCenter(-SCALE_STEP)}
+                aria-label="Zoom out"
+              >
+                <MinusIcon aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content>Zoom out</Tooltip.Content>
+        </Tooltip.Root>
 
-      <Tooltip.Root>
-        <Tooltip.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="outline"
-              size="icon-sm"
-              disabled={!canZoomIn}
-              onclick={() => zoomFromCenter(SCALE_STEP)}
-              aria-label="Zoom in"
-            >
-              <PlusIcon aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip.Trigger>
-        <Tooltip.Content>Zoom in</Tooltip.Content>
-      </Tooltip.Root>
+        <div
+          class="border-border flex min-w-14 items-center justify-center border-y bg-background px-2 text-[0.65rem] font-medium tabular-nums"
+          aria-live="polite"
+          aria-label={`Zoom ${scalePercent}%`}
+        >
+          {scalePercent}%
+        </div>
 
-      <Tooltip.Root>
-        <Tooltip.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="outline"
-              size="icon-sm"
-              onclick={fitView}
-              aria-label="Fit SVG to view"
-            >
-              <ScanIcon aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </Tooltip.Trigger>
-        <Tooltip.Content>Fit to view</Tooltip.Content>
-      </Tooltip.Root>
-    </ButtonGroup.Root>
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="outline"
+                size="icon-sm"
+                disabled={!canZoomIn}
+                onclick={() => zoomFromCenter(SCALE_STEP)}
+                aria-label="Zoom in"
+              >
+                <PlusIcon aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content>Zoom in</Tooltip.Content>
+        </Tooltip.Root>
+
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="outline"
+                size="icon-sm"
+                onclick={fitView}
+                aria-label="Fit SVG to view"
+              >
+                <ScanIcon aria-hidden="true" />
+              </Button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Content>Fit to view</Tooltip.Content>
+        </Tooltip.Root>
+      </ButtonGroup.Root>
+    </div>
   </Tooltip.Provider>
 </div>
 
 <style>
+  .svg-content :global(.svg-source-selected > :is(.label-container, .outer-path)) {
+    stroke: var(--primary) !important;
+    stroke-width: 3px !important;
+  }
+
+  .svg-content :global(.svg-source-selected) {
+    filter: drop-shadow(0 0 3px var(--ring));
+  }
+
   .svg-content :global(svg) {
     display: block;
     width: 100% !important;

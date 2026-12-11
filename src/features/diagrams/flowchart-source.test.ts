@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { indexFlowchartNodes } from "./flowchart-source";
+import { indexFlowchartSource } from "./flowchart-source";
 
 function markedSource(source: string) {
-  return Object.fromEntries([...indexFlowchartNodes(source)].map(([id, { from, to }]) => [id, source.slice(from, to)]));
+  return Object.fromEntries([...indexFlowchartSource(source).nodes].map(([id, node]) => {
+    const { from, to } = node.definition ?? node.occurrences[0];
+    return [id, source.slice(from, to)];
+  }));
 }
 
-describe("indexFlowchartNodes", () => {
+describe("indexFlowchartSource", () => {
   it("prefers declarations over earlier references and distinguishes IDs that share a label", () => {
     const source = [
       "flowchart LR; A-->A_2; A --> Ö-3",
@@ -45,9 +48,19 @@ describe("indexFlowchartNodes", () => {
 
   it("keeps exact offsets for multiline declarations and CRLF sources", () => {
     const source = 'flowchart TD\r\n  A["`Start\r\n   eller **avbryt**`"] --> B>Klart]\r\n';
-    const ranges = indexFlowchartNodes(source);
+    const { nodes } = indexFlowchartSource(source);
 
-    expect(ranges.get("A")?.from).toBe(source.indexOf("A["));
+    expect(nodes.get("A")?.definition?.from).toBe(source.indexOf("A["));
     expect(markedSource(source)).toEqual({ A: 'A["`Start\r\n   eller **avbryt**`"]', B: "B>Klart]" });
+  });
+
+  it("keeps every occurrence in source order without indexing matching text in labels or comments", () => {
+    const source = 'flowchart LR\n  A --> B["A"]\n  %% A\n  A[Start] --> C\n  C --> A';
+    const { nodes, occurrences } = indexFlowchartSource(source);
+
+    expect(nodes.get("A")?.occurrences.map(({ from }) => from)).toEqual([
+      source.indexOf("A -->"), source.indexOf("A[Start]"), source.lastIndexOf("A"),
+    ]);
+    expect(occurrences.map(({ id }) => id)).toEqual(["A", "B", "A", "C", "C", "A"]);
   });
 });

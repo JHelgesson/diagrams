@@ -29,10 +29,14 @@ export interface OllamaModel {
   name: string;
 }
 
+export type DiagramChatMode = "ask" | "propose";
+
 export interface DiagramChatExchange {
   question: string;
   reply: string;
   source: string;
+  interrupted?: boolean;
+  mode?: DiagramChatMode;
 }
 
 export const settingsApi = {
@@ -56,6 +60,6 @@ export const aiApi = {
     invoke<string>("generate_diagram", { description }),
   getDiagramChatHistory: (project: string, path: string) =>
     invoke<DiagramChatExchange[]>("get_diagram_chat_history", { project, path }),
-  chatAboutDiagram: (project: string, path: string, source: string, question: string) =>
-    invoke<DiagramChatExchange[]>("chat_about_diagram", { project, path, source, question }),
+  chatAboutDiagram: (project: string, path: string, source: string, question: string, mode: DiagramChatMode) =>
+    invoke<DiagramChatExchange[]>("chat_about_diagram", { project, path, source, question, mode }),
 };

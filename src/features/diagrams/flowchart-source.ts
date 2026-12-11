@@ -1,4 +1,7 @@
 export type SourceRange = { from: number; to: number };
+export type FlowchartOccurrence = SourceRange & { id: string };
+export type FlowchartNodeSource = { definition?: SourceRange; occurrences: FlowchartOccurrence[] };
+export type FlowchartSource = { nodes: Map<string, FlowchartNodeSource>; occurrences: FlowchartOccurrence[] };
 
 const nonNodeStatements = new Set([
   "subgraph", "end", "direction", "style", "class", "classDef", "click", "linkStyle",
@@ -52,9 +55,18 @@ function shapeEnd(source: string, start: number, close: string, metadata: boolea
 }
 
 // Only source offsets are needed. Mermaid has already validated and rendered the syntax.
-export function indexFlowchartNodes(source: string): Map<string, SourceRange> {
-  const references = new Map<string, SourceRange>();
-  const definitions = new Map<string, SourceRange>();
+export function indexFlowchartSource(source: string): FlowchartSource {
+  const nodes = new Map<string, FlowchartNodeSource>();
+  const occurrences: FlowchartOccurrence[] = [];
+
+  function addOccurrence(id: string, from: number, to: number, definition?: SourceRange) {
+    const occurrence = { id, from, to };
+    const node = nodes.get(id) ?? { occurrences: [] };
+    node.definition ??= definition;
+    node.occurrences.push(occurrence);
+    nodes.set(id, node);
+    occurrences.push(occurrence);
+  }
   const frontmatter = source.match(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m);
   const tokens = new RegExp(flowchartTokens, "gu");
   if (frontmatter?.index === 0) tokens.lastIndex = frontmatter[0].length;
@@ -99,16 +111,16 @@ export function indexFlowchartNodes(source: string): Map<string, SourceRange> {
       const opening = followingShape.lastIndex - 1;
       const end = shapeEnd(source, opening, closingDelimiter.get(source[opening])!, shape === "@{");
       if (end > opening) {
-        if (!definitions.has(id)) definitions.set(id, { from: token.index, to: end });
+        addOccurrence(id, token.index, tokens.lastIndex, { from: token.index, to: end });
         tokens.lastIndex = end;
         continue;
       }
     }
     // A name followed by @ and an edge operator identifies the edge, not a node.
-    if (source[tokens.lastIndex] !== "@" && !references.has(id)) {
-      references.set(id, { from: token.index, to: tokens.lastIndex });
+    if (source[tokens.lastIndex] !== "@") {
+      addOccurrence(id, token.index, tokens.lastIndex);
     }
   }
 
-  return new Map([...references, ...definitions]);
+  return { nodes, occurrences };
 }

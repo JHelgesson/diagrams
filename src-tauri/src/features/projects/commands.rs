@@ -4,6 +4,7 @@ use super::{
         CreateEntryRequest, EntryKind, Project, ProjectDiagramConfig, RenameEntryRequest, TreeNode,
     },
     service::ProjectService,
+    versions::{DiagramVersion, VersionHistory, VersionReason},
 };
 use crate::features::settings::model::DiagramConfigOverrides;
 use tauri::{AppHandle, Manager};
@@ -14,6 +15,39 @@ pub(crate) fn service(app: &AppHandle) -> Result<ProjectService, ProjectError> {
         .home_dir()
         .map_err(|error| ProjectError::io("resolve home directory", error))?;
     ProjectService::new(home.join(".kumi-diagrams"))
+}
+
+fn version_history(
+    app: &AppHandle,
+    project: &str,
+    path: &str,
+) -> Result<VersionHistory, ProjectError> {
+    let diagram = service(app)?.diagram_file(project, path)?;
+    let local_data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| ProjectError::io("resolve version history directory", error))?;
+    VersionHistory::new(local_data.join("diagram-versions"), &diagram)
+}
+
+#[tauri::command]
+pub fn list_diagram_versions(
+    app: AppHandle,
+    project: String,
+    path: String,
+) -> Result<Vec<DiagramVersion>, ProjectError> {
+    version_history(&app, &project, &path)?.read()
+}
+
+#[tauri::command]
+pub fn save_diagram_version(
+    app: AppHandle,
+    project: String,
+    path: String,
+    source: String,
+    reason: VersionReason,
+) -> Result<(), ProjectError> {
+    version_history(&app, &project, &path)?.checkpoint(source, reason)
 }
 
 #[tauri::command]

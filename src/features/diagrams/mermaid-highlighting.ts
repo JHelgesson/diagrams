@@ -8,15 +8,16 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 const [grammar] = mermaidGrammars;
 const diagram = grammar.repository?.mermaid;
+const flowchartHeader = String.raw`^\s*(graph|flowchart(?:-elk)?|swimlane-beta)(?=[ \t;]|$)(?:[ \t]+(TB|TD|BT|RL|LR|BR)(?=[ \t;]|$))?`;
 const mermaid = {
   ...grammar,
   repository: {
     ...grammar.repository,
     mermaid: {
       ...diagram,
-      // Swimlanes use the flowchart grammar with a different declaration.
-      patterns: diagram?.patterns?.map((rule) => typeof rule.begin === "string"
-        ? { ...rule, begin: rule.begin.replace("(graph|flowchart)", "(graph|flowchart|swimlane-beta)") }
+      // Reuse flowchart highlighting for its other declarations and same-line statements.
+      patterns: diagram?.patterns?.map((rule) => typeof rule.begin === "string" && rule.begin.includes("(graph|flowchart)")
+        ? { ...rule, begin: flowchartHeader }
         : rule),
     },
   },

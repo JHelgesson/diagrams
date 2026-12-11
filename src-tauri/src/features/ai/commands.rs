@@ -2,7 +2,7 @@ use super::{
     chat_history::ChatHistory,
     diagram_chat,
     error::AiError,
-    model::{ChatMessage, ChatRole, DiagramChatExchange, OllamaModel},
+    model::{ChatMessage, ChatRole, DiagramChatExchange, DiagramChatMode, OllamaModel},
     open_ai::{self, OpenAiTarget},
     prompts::{build_prompt, clean_mermaid_response, DiagramPrompt},
 };
@@ -72,7 +72,9 @@ pub async fn chat_about_diagram(
     path: String,
     source: String,
     question: String,
+    mode: Option<DiagramChatMode>,
 ) -> Result<Vec<DiagramChatExchange>, AiError> {
+    let mode = mode.unwrap_or_default();
     let target = generation_target(load_settings(&app)?)?;
     let history = diagram_history(&app, &project, &path)?;
     let mut messages = history
@@ -95,11 +97,13 @@ pub async fn chat_about_diagram(
         role: ChatRole::User,
         content: question.clone(),
     });
-    let reply = diagram_chat::complete(target, &source, messages).await?;
+    let reply = diagram_chat::complete(target, &source, messages, mode).await?;
     history.append(DiagramChatExchange {
         question,
-        reply,
+        reply: reply.text,
         source,
+        interrupted: reply.interrupted,
+        mode,
     })
 }
 

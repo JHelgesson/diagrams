@@ -6,6 +6,14 @@ import type {
 
 export type EntryKind = "file" | "folder";
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
+export type VersionReason = "manual" | "beforeAi" | "beforeRestore";
+
+export interface DiagramVersion {
+  id: number;
+  createdAt: number;
+  reason: VersionReason;
+  source: string;
+}
 
 export interface Project {
   name: string;
@@ -58,6 +66,10 @@ export const projectsApi = {
     invoke<string>("read_diagram", { project, path }),
   writeDiagram: (project: string, path: string, content: string) =>
     invoke<void>("write_diagram", { project, path, content }),
+  listVersions: (project: string, path: string) =>
+    invoke<DiagramVersion[]>("list_diagram_versions", { project, path }),
+  saveVersion: (project: string, path: string, source: string, reason: VersionReason) =>
+    invoke<void>("save_diagram_version", { project, path, source, reason }),
   getDiagramConfig: (project: string) =>
     invoke<ProjectDiagramConfig>("get_project_diagram_config", { project }),
   saveDiagramDefaults: (project: string, defaults: DiagramConfigOverrides) =>

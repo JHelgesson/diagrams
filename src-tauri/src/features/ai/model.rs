@@ -20,9 +20,27 @@ pub struct ChatMessage {
     pub content: String,
 }
 
+#[derive(Default)]
+pub(crate) struct AiReply {
+    pub text: String,
+    pub interrupted: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiagramChatMode {
+    #[default]
+    Ask,
+    Propose,
+}
+
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DiagramChatExchange {
     pub question: String,
     pub reply: String,
     pub source: String,
+    #[serde(default)]
+    pub interrupted: bool,
+    #[serde(default)]
+    pub mode: DiagramChatMode,
 }

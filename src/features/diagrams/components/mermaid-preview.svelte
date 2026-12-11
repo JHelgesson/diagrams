@@ -2,7 +2,6 @@
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import PanelLeftCloseIcon from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
-  import mermaid from "mermaid";
   import { onMount } from "svelte";
   import * as Alert from "$lib/components/ui/alert";
   import { Badge } from "$lib/components/ui/badge";
@@ -11,14 +10,12 @@
   import { Spinner } from "$lib/components/ui/spinner";
   import * as Tooltip from "$lib/components/ui/tooltip";
   import SvgViewport from "$lib/components/svg-viewport.svelte";
-  import {
-    toMermaidConfig,
-    type ResolvedDiagramConfig,
-  } from "../diagram-config";
-  import { registerMermaidIconPacks } from "../mermaid-icon-packs";
-  import { indexFlowchartNodes, type SourceRange } from "../flowchart-source";
+  import type { ResolvedDiagramConfig } from "../diagram-config";
+  import { renderMermaid } from "../render-mermaid";
+  import { indexFlowchartSource, type FlowchartSource, type SourceRange } from "../flowchart-source";
 
   const renderDebounceMs = 450;
+  const uid = $props.id();
 
   let {
     source,
@@ -29,8 +26,11 @@
     renderedSvg = $bindable(""),
     config,
     compact = false,
+    title = "Diagram preview",
     onSourceHover,
     onSourceReveal,
+    flowchartIndex = $bindable(),
+    activeNodeId,
   }: {
     source: string;
     editorHidden: boolean;
@@ -40,31 +40,39 @@
     renderedSvg?: string;
     config: ResolvedDiagramConfig;
     compact?: boolean;
+    title?: string;
     onSourceHover?: (range: SourceRange | null) => void;
     onSourceReveal?: (range: SourceRange, renderedSource: string) => void;
+    flowchartIndex?: { source: string; index: FlowchartSource };
+    activeNodeId?: string;
   } = $props();
 
-  let diagram = $state.raw<{ svg: string; source: string; nodeRanges?: Map<string, SourceRange> }>();
+  let diagram = $state.raw<{ svg: string; source: string }>();
   let renderSequence = 0;
   let isReady = $state(false);
 
-  function rangeForNode(node: SVGElement) {
-    if (diagram?.source !== source) return;
+  function nodeIdForElement(node: SVGElement) {
     const renderPrefix = `${node.ownerSVGElement?.id}-`;
     const nodeId = node.id.startsWith(renderPrefix) ? node.id.slice(renderPrefix.length) : node.id;
-    const id = node.dataset.id ?? /^flowchart-(.+)-\d+$/.exec(nodeId)?.[1];
-    if (id) return diagram.nodeRanges?.get(id);
+    return node.dataset.id ?? /^flowchart-(.+)-\d+$/.exec(nodeId)?.[1];
+  }
+
+  function rangeForNode(node: SVGElement) {
+    if (flowchartIndex?.source !== source) return;
+    const id = nodeIdForElement(node);
+    const locations = id && flowchartIndex.index.nodes.get(id);
+    return locations ? locations.definition ?? locations.occurrences[0] : undefined;
+  }
+
+  function selectedElement(svg: SVGSVGElement) {
+    if (!activeNodeId || flowchartIndex?.source !== source) return;
+    return [...svg.querySelectorAll<SVGGElement>("g.node:not(.cluster)")]
+      .find((node) => nodeIdForElement(node) === activeNodeId);
   }
 
   function findInteractiveNode(target: Element) {
     const node = target.closest<SVGGElement>("g.node:not(.cluster)");
     return node && rangeForNode(node) ? node : null;
-  }
-
-  function removeRenderArtifacts(renderId: string) {
-    document.getElementById(renderId)?.remove();
-    document.getElementById(`d${renderId}`)?.remove();
-    document.getElementById(`i${renderId}`)?.remove();
   }
 
   onMount(() => {
@@ -79,23 +87,19 @@
     const currentSequence = ++renderSequence;
 
     const timeout = window.setTimeout(async () => {
-      const renderId = `mermaid-preview-${currentSequence}`;
+      const renderId = `mermaid-preview-${uid}-${currentSequence}`;
       isRendering = true;
 
       try {
-        await registerMermaidIconPacks(mermaid, currentSource);
-        mermaid.initialize(toMermaidConfig(currentConfig));
-        await mermaid.parse(currentSource);
-        const { svg, diagramType } = await mermaid.render(renderId, currentSource);
+        const { svg, diagramType } = await renderMermaid(renderId, currentSource, currentConfig);
 
         if (currentSequence !== renderSequence) return;
 
         const isFlowchart = diagramType === "flowchart" || diagramType === "flowchart-v2" || diagramType === "flowchart-elk";
-        diagram = {
-          svg,
-          source: currentSource,
-          nodeRanges: onSourceReveal && isFlowchart ? indexFlowchartNodes(currentSource) : undefined,
-        };
+        diagram = { svg, source: currentSource };
+        flowchartIndex = onSourceReveal && isFlowchart
+          ? { source: currentSource, index: indexFlowchartSource(currentSource) }
+          : undefined;
         renderedSvg = svg;
         renderError = "";
       } catch (error) {
@@ -103,31 +107,35 @@
 
         renderError =
           error instanceof Error ? error.message : "Unable to render diagram.";
+        flowchartIndex = undefined;
       } finally {
-        removeRenderArtifacts(renderId);
-
         if (currentSequence === renderSequence) {
           isRendering = false;
         }
       }
     }, renderDebounceMs);
 
-    return () => window.clearTimeout(timeout);
+    return () => {
+      window.clearTimeout(timeout);
+      renderSequence++;
+    };
   });
 </script>
 
-<Card.Root class={compact ? "min-h-64 min-w-0 gap-0 py-0 shadow-sm" : "h-full min-h-[30rem] min-w-0 gap-0 py-0 shadow-sm xl:min-h-0"}>
+<Card.Root class={compact ? "h-full min-h-56 min-w-0 gap-0 py-0 shadow-sm" : "h-full min-h-[30rem] min-w-0 gap-0 py-0 shadow-sm xl:min-h-0"}>
   <Card.Header class="border-b px-4 py-4 sm:px-5">
     <div>
+      {#if !compact}
       <Card.Description class="mb-1 text-[0.65rem] font-semibold tracking-[0.16em] uppercase">
         Output
       </Card.Description>
-      <Card.Title class="text-sm">Diagram preview</Card.Title>
+      {/if}
+      <Card.Title class="text-sm">{title}</Card.Title>
     </div>
 
+    {#if !compact}
     <Card.Action class="flex items-center gap-2">
       <Badge variant="secondary">Auto-render</Badge>
-      {#if !compact}
       <Tooltip.Provider>
         <Tooltip.Root>
           <Tooltip.Trigger>
@@ -153,8 +161,8 @@
           </Tooltip.Content>
         </Tooltip.Root>
       </Tooltip.Provider>
-      {/if}
     </Card.Action>
+    {/if}
   </Card.Header>
 
   <Card.Content
@@ -179,8 +187,10 @@
       <div class:opacity-50={isRendering} class="absolute inset-0 z-10 transition-opacity">
         <SvgViewport
           svg={diagram.svg}
-          ariaLabel="Diagram preview"
-          pickElement={diagram.nodeRanges ? findInteractiveNode : undefined}
+          ariaLabel={title}
+          pickElement={flowchartIndex ? findInteractiveNode : undefined}
+          {selectedElement}
+          enableMinimap={!compact}
           onElementHover={(node) => onSourceHover?.(node ? rangeForNode(node) ?? null : null)}
           onElementActivate={(node) => {
             const range = rangeForNode(node);

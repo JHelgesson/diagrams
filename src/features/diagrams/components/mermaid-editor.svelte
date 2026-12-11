@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Editor } from "@tiptap/core";
+  import { Editor, Node } from "@tiptap/core";
   import StarterKit from "@tiptap/starter-kit";
   import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import {
@@ -15,12 +15,22 @@
   import { MermaidNodeHighlight, mermaidNodeHighlightKey } from "../mermaid-node-highlight";
   import type { SourceRange } from "../flowchart-source";
 
+  const MermaidDocument = Node.create({
+    name: "doc",
+    topNode: true,
+    content: "codeBlock",
+  });
+
   let {
     value = $bindable(),
     initialValue,
+    onCursor,
+    nodeNavigation,
   }: {
     value: string;
     initialValue: string;
+    onCursor?: (offset: number | undefined) => void;
+    nodeNavigation?: Snippet;
   } = $props();
 
   let editorElement: HTMLDivElement;
@@ -58,6 +68,15 @@
       block: "center",
       inline: "nearest",
     });
+  }
+
+  export function goToSource(range: SourceRange) {
+    editor?.chain().setTextSelection(range.from + 1).focus().scrollIntoView().run();
+  }
+
+  function reportCursor(currentEditor: Editor) {
+    const selection = currentEditor.state.selection;
+    onCursor?.(selection.empty && selection.$from.parent.type.name === "codeBlock" ? selection.$from.parentOffset : undefined);
   }
 
   function resetDiagram() {
@@ -149,6 +168,11 @@
   }
 
   function handleAutocompleteKeyDown(event: KeyboardEvent) {
+    if (event.key === "Enter" && event.shiftKey && editor?.commands.newlineInCode()) {
+      event.preventDefault();
+      return true;
+    }
+
     if (completionItems.length === 0) {
       if (event.key === "Tab" && !event.shiftKey) {
         event.preventDefault();
@@ -193,8 +217,13 @@
     editor = new Editor({
       element: editorElement,
       extensions: [
+        MermaidDocument,
         StarterKit.configure({
+          document: false,
+          trailingNode: false,
           codeBlock: {
+            exitOnTripleEnter: false,
+            exitOnArrowDown: false,
             HTMLAttributes: {
               spellcheck: "false",
             },
@@ -204,6 +233,8 @@
         MermaidLineNumbers,
         MermaidNodeHighlight,
       ],
+      enableInputRules: false,
+      enablePasteRules: false,
       content: `<pre><code>${escapeHtml(value)}</code></pre>`,
       autofocus: "end",
       editorProps: {
@@ -212,12 +243,32 @@
           class: "mermaid-source",
         },
         handleKeyDown: (_view, event) => handleAutocompleteKeyDown(event),
+        handlePaste(view, event) {
+          const text = event.clipboardData?.getData("text/plain");
+          if (!text) return false;
+
+          view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, "\n"))
+            .setMeta("paste", true).setMeta("uiEvent", "paste").scrollIntoView());
+          return true;
+        },
+        handleDOMEvents: {
+          beforeinput(view, event) {
+            if (event.inputType !== "insertText" || !event.data || !event.cancelable || event.isComposing || view.composing) return false;
+
+            // Insert at the document selection even when recoloring rebuilt the text under the caret.
+            event.preventDefault();
+            view.dispatch(view.state.tr.insertText(event.data).scrollIntoView());
+            return true;
+          },
+        },
       },
       onUpdate: ({ editor: currentEditor }) => {
         value = currentEditor.getText({ blockSeparator: "\n" });
+        reportCursor(currentEditor);
         queueMicrotask(updateAutocomplete);
       },
-      onSelectionUpdate: () => {
+      onSelectionUpdate: ({ editor: currentEditor }) => {
+        reportCursor(currentEditor);
         queueMicrotask(updateAutocomplete);
       },
     });
@@ -254,9 +305,9 @@
   </Card.Content>
 
   <Card.Footer
-    class="text-muted-foreground min-h-9 justify-between border-t px-4 text-[0.65rem]"
+    class="text-muted-foreground min-h-9 flex-wrap justify-between gap-x-2 border-t px-4 text-[0.65rem]"
   >
-    <span>Mermaid syntax</span>
+    {#if nodeNavigation}{@render nodeNavigation()}{:else}<span>Mermaid syntax</span>{/if}
     <span>{value.length} characters</span>
   </Card.Footer>
 </Card.Root>

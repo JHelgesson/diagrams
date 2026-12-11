@@ -6,6 +6,8 @@ fn main() {
             "list_project_tree",
             "read_diagram",
             "write_diagram",
+            "list_diagram_versions",
+            "save_diagram_version",
             "get_project_diagram_config",
             "save_project_diagram_defaults",
             "save_diagram_overrides",

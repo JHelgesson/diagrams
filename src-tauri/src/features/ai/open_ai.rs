@@ -1,6 +1,6 @@
 use super::{
     error::AiError,
-    model::{ChatMessage, ChatRole},
+    model::{AiReply, ChatMessage, ChatRole},
     prompts::DiagramPrompt,
 };
 use reqwest::{redirect::Policy, Client, StatusCode, Url};
@@ -22,11 +22,24 @@ struct Completion {
 #[derive(Deserialize)]
 struct Choice {
     message: Message,
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Message {
     content: Option<String>,
+}
+
+impl From<Choice> for AiReply {
+    fn from(choice: Choice) -> Self {
+        Self {
+            text: choice.message.content.unwrap_or_default(),
+            interrupted: matches!(
+                choice.finish_reason.as_deref(),
+                Some("length" | "content_filter")
+            ),
+        }
+    }
 }
 
 pub async fn generate(target: OpenAiTarget, prompt: DiagramPrompt) -> Result<String, AiError> {
@@ -44,9 +57,13 @@ pub async fn generate(target: OpenAiTarget, prompt: DiagramPrompt) -> Result<Str
         ],
     )
     .await
+    .map(|reply| reply.text)
 }
 
-pub async fn complete(target: OpenAiTarget, messages: Vec<ChatMessage>) -> Result<String, AiError> {
+pub(crate) async fn complete(
+    target: OpenAiTarget,
+    messages: Vec<ChatMessage>,
+) -> Result<AiReply, AiError> {
     let client = Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -101,7 +118,7 @@ pub async fn complete(target: OpenAiTarget, messages: Vec<ChatMessage>) -> Resul
         .choices
         .into_iter()
         .next()
-        .and_then(|choice| choice.message.content)
+        .map(AiReply::from)
         .unwrap_or_default())
 }
 
@@ -125,4 +142,25 @@ fn request_error(error: reqwest::Error) -> AiError {
         "openAiUnavailable",
         "Could not reach the OpenAI-compatible endpoint. Check your network connection and the base URL.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_provider_interruption_status() {
+        for (finish_reason, interrupted) in
+            [("stop", false), ("length", true), ("content_filter", true)]
+        {
+            let choice: Choice = serde_json::from_value(json!({
+                "message": { "content": "A reply" },
+                "finish_reason": finish_reason,
+            }))
+            .unwrap();
+            let reply = AiReply::from(choice);
+            assert_eq!(reply.text, "A reply");
+            assert_eq!(reply.interrupted, interrupted);
+        }
+    }
 }
