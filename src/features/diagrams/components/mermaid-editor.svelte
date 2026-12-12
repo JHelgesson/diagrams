@@ -277,23 +277,18 @@
   });
 </script>
 
-<Card.Root class="h-full min-h-[30rem] min-w-0 gap-0 py-0 shadow-sm xl:min-h-0">
+<Card.Root class="h-full min-h-0 min-w-0 gap-0 rounded-none py-0 shadow-none ring-0">
   <Card.Header
-    class="border-b px-4 py-4 sm:px-5"
+    class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
   >
-    <div>
-      <Card.Description class="mb-1 text-[0.65rem] font-semibold tracking-[0.16em] uppercase">
-        Input
-      </Card.Description>
-      <Card.Title class="text-sm">Mermaid source</Card.Title>
-    </div>
-
-    <Card.Action>
-      <Button variant="outline" size="sm" onclick={resetDiagram}>
+    <Card.Title class="text-sm">Source</Card.Title>
+    <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
+      {#if nodeNavigation}{@render nodeNavigation()}{/if}
+      <Button variant="ghost" size="xs" class="rounded-md" onclick={resetDiagram}>
         <RotateCcwIcon data-icon="inline-start" />
         Reset
       </Button>
-    </Card.Action>
+    </div>
   </Card.Header>
 
   <Card.Content class="min-h-0 min-w-0 flex-1 overflow-auto p-0 [overflow-anchor:none]">
@@ -304,12 +299,6 @@
     ></div>
   </Card.Content>
 
-  <Card.Footer
-    class="text-muted-foreground min-h-9 flex-wrap justify-between gap-x-2 border-t px-4 text-[0.65rem]"
-  >
-    {#if nodeNavigation}{@render nodeNavigation()}{:else}<span>Mermaid syntax</span>{/if}
-    <span>{value.length} characters</span>
-  </Card.Footer>
 </Card.Root>
 
 {#if completionItems.length > 0}
@@ -340,8 +329,8 @@
 
 <style>
   .mermaid-editor-surface {
-    --mermaid-gutter-width: max(2.75rem, calc(var(--line-number-digits) * .5rem + 1.25rem));
-    --mermaid-source-line-height: calc(0.78rem * 1.85);
+    --mermaid-gutter-width: max(2.25rem, calc(var(--line-number-digits) * .5rem + 1rem));
+    --mermaid-source-line-height: calc(0.78rem * 1.65);
   }
 
   .mermaid-editor-surface::before {
@@ -363,8 +352,8 @@
     --mermaid-name: #315998;
     position: relative;
     min-height: 100%;
-    padding: 1.5rem;
-    padding-inline-start: calc(var(--mermaid-gutter-width) + 1.5rem);
+    padding: .75rem;
+    padding-inline-start: calc(var(--mermaid-gutter-width) + .75rem);
     font: 0.78rem / var(--mermaid-source-line-height) var(--font-mono);
     outline: none;
     caret-color: var(--primary);

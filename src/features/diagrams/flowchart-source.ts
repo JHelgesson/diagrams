@@ -1,6 +1,7 @@
 export type SourceRange = { from: number; to: number };
 export type FlowchartOccurrence = SourceRange & { id: string };
-export type FlowchartNodeSource = { definition?: SourceRange; occurrences: FlowchartOccurrence[] };
+export type FlowchartLabel = { text: string; range: SourceRange; markdown: boolean };
+export type FlowchartNodeSource = { definition?: SourceRange; label?: FlowchartLabel; occurrences: FlowchartOccurrence[] };
 export type FlowchartSource = { nodes: Map<string, FlowchartNodeSource>; occurrences: FlowchartOccurrence[] };
 
 const nonNodeStatements = new Set([
@@ -9,6 +10,47 @@ const nonNodeStatements = new Set([
 ]);
 
 const closingDelimiter = new Map([["[", "]"], ["(", ")"], ["{", "}"], [">", "]"]]);
+const labelDelimiters: [string, string][] = [
+  ["(((", ")))"], ["((", "))"], ["([", "])"], ["[(", ")]"], ["[[", "]]"], ["{{", "}}"],
+  ["[/", "/]"], ["[/", "\\]"], ["[\\", "/]"], ["[\\", "\\]"],
+  ["[", "]"], ["(", ")"], ["{", "}"], [">", "]"],
+];
+
+export function sourceLine(source: string, offset: number) {
+  return source.slice(0, offset).split("\n").length;
+}
+
+export function isFlowchartDiagram(type: string) {
+  return type === "flowchart" || type === "flowchart-v2" || type === "flowchart-elk";
+}
+
+export function replaceFlowchartLabel(source: string, label: FlowchartLabel, value: string) {
+  const text = value.trim().replace(/\r\n?/g, "\n").replaceAll('"', "#quot;");
+  if (!text) return undefined;
+  const content = label.markdown ? "`" + text + "`" : text.replaceAll("\n", "<br/>");
+  const { from, to } = label.range;
+  return source.slice(0, from) + '"' + content + '"' + source.slice(to);
+}
+
+function editableLabel(source: string, opening: number, end: number, shape: string): FlowchartLabel | undefined {
+  if (shape === "@{") return;
+  const definition = source.slice(opening, end);
+  const delimiters = labelDelimiters.find(([start, close]) =>
+    definition.startsWith(start) && definition.endsWith(close),
+  );
+  if (!delimiters) return;
+  const [start, close] = delimiters;
+  const from = opening + start.length;
+  const to = end - close.length;
+  const content = source.slice(from, to).trim();
+  const quoted = content.startsWith('"') && content.endsWith('"');
+  const label = quoted ? content.slice(1, -1) : content;
+  const markdown = quoted && label.startsWith("`") && label.endsWith("`");
+  const text = (markdown ? label.slice(1, -1) : label.replace(/<br\s*\/?>/gi, "\n"))
+    .replace(/#(?:quot|34);/gi, '"');
+  return { text, range: { from, to }, markdown };
+}
+
 const identifier = String.raw`(?:[\p{L}\p{M}\p{N}_!#$%*+\x60?'\\/]|\.(?![.-])|-(?![.>\-]))+`;
 const linkLabel = String.raw`(?:"[^"\r\n]*"|[^"\r\n;])*?`;
 const link = [
@@ -59,10 +101,13 @@ export function indexFlowchartSource(source: string): FlowchartSource {
   const nodes = new Map<string, FlowchartNodeSource>();
   const occurrences: FlowchartOccurrence[] = [];
 
-  function addOccurrence(id: string, from: number, to: number, definition?: SourceRange) {
+  function addOccurrence(id: string, from: number, to: number, definition?: SourceRange, label?: FlowchartLabel) {
     const occurrence = { id, from, to };
     const node = nodes.get(id) ?? { occurrences: [] };
-    node.definition ??= definition;
+    if (definition) {
+      node.label = node.definition ? undefined : label;
+      node.definition ??= definition;
+    }
     node.occurrences.push(occurrence);
     nodes.set(id, node);
     occurrences.push(occurrence);
@@ -111,7 +156,7 @@ export function indexFlowchartSource(source: string): FlowchartSource {
       const opening = followingShape.lastIndex - 1;
       const end = shapeEnd(source, opening, closingDelimiter.get(source[opening])!, shape === "@{");
       if (end > opening) {
-        addOccurrence(id, token.index, tokens.lastIndex, { from: token.index, to: end });
+        addOccurrence(id, token.index, tokens.lastIndex, { from: token.index, to: end }, editableLabel(source, opening, end, shape));
         tokens.lastIndex = end;
         continue;
       }

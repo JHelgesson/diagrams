@@ -2,7 +2,7 @@
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import PanelLeftCloseIcon from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import * as Alert from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
@@ -11,7 +11,7 @@
   import SvgViewport from "$lib/components/svg-viewport.svelte";
   import type { ResolvedDiagramConfig } from "../diagram-config";
   import { renderMermaid } from "../render-mermaid";
-  import { indexFlowchartSource, type FlowchartSource, type SourceRange } from "../flowchart-source";
+  import { indexFlowchartSource, isFlowchartDiagram, type FlowchartSource, type SourceRange } from "../flowchart-source";
 
   const renderDebounceMs = 450;
   const uid = $props.id();
@@ -30,10 +30,12 @@
     onSourceReveal,
     flowchartIndex = $bindable(),
     activeNodeId,
+    changedNodeIds,
+    nodeActions,
   }: {
     source: string;
-    editorHidden: boolean;
-    onToggleEditor: () => void;
+    editorHidden?: boolean;
+    onToggleEditor?: () => void;
     isRendering?: boolean;
     renderError?: string;
     renderedSvg?: string;
@@ -41,13 +43,16 @@
     compact?: boolean;
     title?: string;
     onSourceHover?: (range: SourceRange | null) => void;
-    onSourceReveal?: (range: SourceRange, renderedSource: string) => void;
+    onSourceReveal?: (range: SourceRange, renderedSource: string, id: string) => void;
     flowchartIndex?: { source: string; index: FlowchartSource };
     activeNodeId?: string;
+    changedNodeIds?: ReadonlySet<string>;
+    nodeActions?: Snippet;
   } = $props();
 
   let diagram = $state.raw<{ svg: string; source: string }>();
   let renderSequence = 0;
+  let viewport = $state<ReturnType<typeof SvgViewport>>();
   let isReady = $state(false);
 
   function nodeIdForElement(node: SVGElement) {
@@ -63,10 +68,23 @@
     return locations ? locations.definition ?? locations.occurrences[0] : undefined;
   }
 
+  function svgNodes(svg: SVGSVGElement) {
+    return [...svg.querySelectorAll<SVGGElement>("g.node:not(.cluster)")];
+  }
+
   function selectedElement(svg: SVGSVGElement) {
     if (!activeNodeId || flowchartIndex?.source !== source) return;
-    return [...svg.querySelectorAll<SVGGElement>("g.node:not(.cluster)")]
-      .find((node) => nodeIdForElement(node) === activeNodeId);
+    return svgNodes(svg).find((node) => nodeIdForElement(node) === activeNodeId);
+  }
+
+  function changedElements(svg: SVGSVGElement) {
+    const changed = changedNodeIds;
+    if (!changed?.size || flowchartIndex?.source !== source) return [];
+    return svgNodes(svg).filter((node) => changed.has(nodeIdForElement(node) ?? ""));
+  }
+
+  export function revealNode(id: string) {
+    viewport?.revealElement((svg) => svgNodes(svg).find((node) => nodeIdForElement(node) === id));
   }
 
   function findInteractiveNode(target: Element) {
@@ -94,9 +112,8 @@
 
         if (currentSequence !== renderSequence) return;
 
-        const isFlowchart = diagramType === "flowchart" || diagramType === "flowchart-v2" || diagramType === "flowchart-elk";
         diagram = { svg, source: currentSource };
-        flowchartIndex = onSourceReveal && isFlowchart
+        flowchartIndex = onSourceReveal && isFlowchartDiagram(diagramType)
           ? { source: currentSource, index: indexFlowchartSource(currentSource) }
           : undefined;
         renderedSvg = svg;
@@ -121,19 +138,13 @@
   });
 </script>
 
-<Card.Root class={compact ? "h-full min-h-56 min-w-0 gap-0 py-0 shadow-sm" : "h-full min-h-[30rem] min-w-0 gap-0 py-0 shadow-sm xl:min-h-0"}>
-  <Card.Header class="border-b px-4 py-4 sm:px-5">
-    <div>
-      {#if !compact}
-      <Card.Description class="mb-1 text-[0.65rem] font-semibold tracking-[0.16em] uppercase">
-        Output
-      </Card.Description>
-      {/if}
-      <Card.Title class="text-sm">{title}</Card.Title>
-    </div>
-
-    {#if !compact}
-    <Card.Action class="flex items-center gap-2">
+<Card.Root class={compact
+  ? "h-full min-h-56 min-w-0 gap-0 rounded-lg border py-0 shadow-none ring-0"
+  : "h-full min-h-0 min-w-0 gap-0 rounded-none py-0 shadow-none ring-0"}>
+  <Card.Header class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!">
+    <Card.Title class="text-sm">{title}</Card.Title>
+    {#if !compact && onToggleEditor}
+    <div class="flex items-center gap-2">
       {#if isRendering && diagram && !renderError}
         <span class="text-muted-foreground flex items-center gap-1.5 text-xs" role="status">
           <Spinner class="size-3.5" aria-hidden="true" /> Rendering…
@@ -145,8 +156,8 @@
             {#snippet child({ props })}
               <Button
                 {...props}
-                variant="outline"
-                size="icon-sm"
+                variant="ghost"
+                size="icon-xs"
                 onclick={onToggleEditor}
                 aria-label={editorHidden ? "Show editor" : "Hide editor"}
                 aria-pressed={editorHidden}
@@ -164,9 +175,11 @@
           </Tooltip.Content>
         </Tooltip.Root>
       </Tooltip.Provider>
-    </Card.Action>
+    </div>
     {/if}
   </Card.Header>
+
+  {@render nodeActions?.()}
 
   <Card.Content
     class="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-muted/20 p-0"
@@ -189,15 +202,18 @@
     {:else if diagram}
       <div class:opacity-50={isRendering} class="absolute inset-0 z-10 transition-opacity">
         <SvgViewport
+          bind:this={viewport}
           svg={diagram.svg}
           ariaLabel={title}
           pickElement={flowchartIndex ? findInteractiveNode : undefined}
           {selectedElement}
+          {changedElements}
           enableMinimap={!compact}
           onElementHover={(node) => onSourceHover?.(node ? rangeForNode(node) ?? null : null)}
           onElementActivate={(node) => {
             const range = rangeForNode(node);
-            if (range) onSourceReveal?.(range, source);
+            const id = nodeIdForElement(node);
+            if (range && id) onSourceReveal?.(range, source, id);
           }}
         />
       </div>
@@ -208,10 +224,4 @@
       </div>
     {/if}
   </Card.Content>
-
-  {#if !compact}<Card.Footer
-    class="text-muted-foreground min-h-9 justify-end border-t px-4 text-[0.65rem]"
-  >
-    Updates as you type
-  </Card.Footer>{/if}
 </Card.Root>

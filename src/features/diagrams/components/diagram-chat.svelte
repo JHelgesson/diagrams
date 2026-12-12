@@ -48,6 +48,9 @@
 
   let turns = $state<Turn[]>([]);
   let draft = $state("");
+  let nodeContext = $state<{ id: string; label?: string }>();
+  let messageInput = $state<HTMLTextAreaElement | null>(null);
+  let historyLoad: Promise<void> | undefined;
   let mode = $state<DiagramChatMode>("ask");
   let pending = $state(false);
   let loading = $state(true);
@@ -122,18 +125,45 @@
     turns = exchanges.flat();
   }
 
-  async function loadHistory() {
+  function loadHistory() {
     if (pending || applying) return;
+    if (historyLoad) return historyLoad;
     loading = true;
     historyError = "";
-    try {
-      await showHistory(await aiApi.getDiagramChatHistory(projectName, diagramPath));
-    } catch (cause) {
-      historyError = errorMessage(cause);
-    } finally {
-      loading = false;
-      void scrollToLatest();
+    historyLoad = aiApi.getDiagramChatHistory(projectName, diagramPath)
+      .then(showHistory)
+      .catch((cause) => { historyError = errorMessage(cause); })
+      .finally(() => {
+        historyLoad = undefined;
+        loading = false;
+        void scrollToLatest();
+      });
+    return historyLoad;
+  }
+
+  export async function askAboutNode(id: string, label?: string) {
+    nodeContext = { id, label };
+    mode = "ask";
+    await tick();
+    messageInput?.focus();
+  }
+
+  export async function reviewLatestProposal() {
+    if (pending || applying || reviewing || checkingExample) return false;
+    await loadHistory();
+    if (historyError || pending || applying || reviewing || checkingExample) return false;
+    for (const turn of [...turns].reverse()) {
+      if (turn.role !== "assistant") continue;
+      for (const part of [...turn.parts].reverse()) {
+        if (part.kind !== "proposal") continue;
+        const { proposal } = part;
+        if (!proposal.applied && proposal.source === source && proposal.code !== source.trim()) {
+          await openReview(proposal, false);
+          return true;
+        }
+      }
     }
+    return false;
   }
 
   $effect(() => {
@@ -151,13 +181,18 @@
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    const content = draft.trim();
-    if (!content || loading || historyError || pending || applying || checkingExample) return;
+    const question = draft.trim();
+    if (!question || loading || historyError || pending || applying || checkingExample) return;
 
+    const context = nodeContext;
+    const content = context
+      ? `Node: ${context.id}${context.label && context.label !== context.id ? ` (${context.label})` : ""}\n\n${question}`
+      : question;
     const snapshot = source;
     const previousTurns = turns;
     turns = [...turns, { role: "user", content }];
     draft = "";
+    nodeContext = undefined;
     error = "";
     applied = "";
     pending = true;
@@ -166,7 +201,8 @@
       await showHistory(await aiApi.chatAboutDiagram(projectName, diagramPath, snapshot, content, mode));
     } catch (cause) {
       turns = previousTurns;
-      draft = content;
+      draft = question;
+      nodeContext ??= context;
       error = errorMessage(cause);
     } finally {
       pending = false;
@@ -217,15 +253,13 @@
 
 {#snippet chatPanel()}
   <aside class="flex min-h-0 min-w-0 flex-1" aria-label="Diagram chat">
-    <Card.Root class="flex min-h-0 min-w-0 flex-1 gap-0 rounded-2xl py-0 shadow-sm">
-      <Card.Header class="border-b px-4 py-4">
+    <Card.Root class="flex min-h-0 min-w-0 flex-1 gap-0 rounded-none py-0 shadow-none ring-0">
+      <Card.Header class="flex h-9 shrink-0 items-center justify-between border-b px-3 py-0 pb-0!">
         <Card.Title class="flex items-center gap-2 text-sm"><MessageSquareIcon class="size-4" />Diagram chat</Card.Title>
-        <Card.Action>
-          <Button size="icon-sm" variant="ghost" onclick={onClose} aria-label="Close diagram chat"><XIcon /></Button>
-        </Card.Action>
+        <Button size="icon-xs" variant="ghost" onclick={onClose} aria-label="Close diagram chat"><XIcon /></Button>
       </Card.Header>
 
-      <div bind:this={transcript} class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" role="log" aria-label="Conversation">
+      <div bind:this={transcript} class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" role="log" aria-label="Conversation">
         {#if historyError}
           <div class="grid gap-2">
             <p class="text-destructive text-xs" role="alert">{historyError}</p>
@@ -283,9 +317,17 @@
       <form class="grid gap-2 border-t p-3" onsubmit={send}>
         {#if error}<p class="text-destructive text-xs" role="alert">{error}</p>{/if}
         {#if applied}<p class="text-muted-foreground text-xs" role="status">{applied}</p>{/if}
+        {#if nodeContext}
+          <div class="bg-primary/8 text-primary flex w-fit max-w-full items-center gap-1 rounded-md py-0.5 pl-2 text-xs">
+            <span class="truncate">Node <strong>{nodeContext.id}</strong>{nodeContext.label && nodeContext.label !== nodeContext.id ? ` · ${nodeContext.label}` : ""}</span>
+            <Button type="button" size="icon-xs" variant="ghost" aria-label="Remove node from message"
+              onclick={() => (nodeContext = undefined)}><XIcon /></Button>
+          </div>
+        {/if}
         <Label for="diagram-chat-message" class="sr-only">Message</Label>
         <Textarea
           id="diagram-chat-message"
+          bind:ref={messageInput}
           bind:value={draft}
           onkeydown={handleMessageKeydown}
           rows={2}
@@ -321,7 +363,7 @@
     aria-label="Resize diagram chat"
     aria-orientation={stacked ? "horizontal" : "vertical"}
     title="Drag to resize diagram chat"
-    class="w-3 shrink-0 bg-transparent data-[direction=vertical]:h-3 [&>div]:bg-muted-foreground/50 hover:[&>div]:bg-foreground data-[active=pointer]:[&>div]:bg-foreground"
+    class="z-20 w-2 shrink-0 data-[direction=vertical]:h-2 [&>div]:bg-muted-foreground/45 hover:[&>div]:bg-primary data-[active=pointer]:[&>div]:bg-primary"
   />
   <Pane
     order={2}
@@ -329,7 +371,7 @@
     minSize={stacked ? 40 : 25}
     maxSize={stacked ? 70 : 55}
     onResize={(size) => saveChatSize(sizeKey, size)}
-    class="flex min-h-0 min-w-0 p-px"
+    class="flex min-h-0 min-w-0"
   >
     {@render chatPanel()}
   </Pane>

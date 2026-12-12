@@ -37,7 +37,7 @@
 >
   <div
     class:bg-sidebar-accent={activePath === node.path}
-    class="group/tree-node hover:bg-sidebar-accent/70 flex h-8 items-center rounded-xl pr-1"
+    class="group/tree-node hover:bg-sidebar-accent/70 flex h-7 items-center rounded-xl pr-1"
     style:padding-left={`${depth * 0.8 + 0.25}rem`}
   >
     <button
@@ -58,7 +58,7 @@
         <span class="w-3 shrink-0"></span>
         <FileCodeIcon class="text-muted-foreground size-3.5 shrink-0" />
       {/if}
-      <span class="truncate">{node.name}</span>
+      <span class="truncate font-mono">{node.name}</span>
     </button>
 
     <DropdownMenu.Root>

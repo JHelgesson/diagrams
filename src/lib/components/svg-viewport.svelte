@@ -29,6 +29,7 @@
     onElementHover,
     onElementActivate,
     selectedElement,
+    changedElements,
     enableMinimap = false,
   }: {
     svg: string;
@@ -37,6 +38,7 @@
     onElementHover?: (element: SVGElement | null) => void;
     onElementActivate?: (element: SVGElement) => void;
     selectedElement?: (svg: SVGSVGElement) => SVGElement | undefined;
+    changedElements?: (svg: SVGSVGElement) => SVGElement[];
     enableMinimap?: boolean;
   } = $props();
 
@@ -106,6 +108,15 @@
     if (!node) return;
     node.classList.add("svg-source-selected");
     return () => node.classList.remove("svg-source-selected");
+  });
+
+  $effect(() => {
+    const nodes = svgElement && changedElements?.(svgElement);
+    if (!nodes) return;
+    for (const node of nodes) node.classList.add("svg-source-changed");
+    return () => {
+      for (const node of nodes) node.classList.remove("svg-source-changed");
+    };
   });
 
   $effect(() => {
@@ -254,6 +265,17 @@
     const targetY = Math.min(top + height, Math.max(top, y));
     panX = (targetX - (fittedViewBox.x + fittedViewBox.width / 2)) / width;
     panY = (targetY - (fittedViewBox.y + fittedViewBox.height / 2)) / height;
+  }
+
+  export function revealElement(find: (svg: SVGSVGElement) => SVGElement | undefined) {
+    const node = svgElement && find(svgElement);
+    if (!node) return;
+    const bounds = node.getBoundingClientRect();
+    const visible = viewport.getBoundingClientRect();
+    if (bounds.left >= visible.left && bounds.right <= visible.right &&
+        bounds.top >= visible.top && bounds.bottom <= visible.bottom) return;
+    const point = clientToSvg(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    if (point) centerOn(point.x, point.y);
   }
 
   function moveFromMinimap(event: PointerEvent) {
@@ -508,6 +530,15 @@
 </div>
 
 <style>
+  .svg-content :global(.svg-source-changed > :is(.label-container, .outer-path)) {
+    stroke: var(--color-amber-600) !important;
+    stroke-width: 2.5px !important;
+  }
+
+  .svg-content :global(.svg-source-changed) {
+    filter: drop-shadow(0 0 3px var(--color-amber-400));
+  }
+
   .svg-content :global(.svg-source-selected > :is(.label-container, .outer-path)) {
     stroke: var(--primary) !important;
     stroke-width: 3px !important;

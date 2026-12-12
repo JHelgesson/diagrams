@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexFlowchartSource } from "./flowchart-source";
+import { indexFlowchartSource, replaceFlowchartLabel } from "./flowchart-source";
 
 function markedSource(source: string) {
   return Object.fromEntries([...indexFlowchartSource(source).nodes].map(([id, node]) => {
@@ -62,5 +62,52 @@ describe("indexFlowchartSource", () => {
       source.indexOf("A -->"), source.indexOf("A[Start]"), source.lastIndexOf("A"),
     ]);
     expect(occurrences.map(({ id }) => id)).toEqual(["A", "B", "A", "C", "C", "A"]);
+  });
+});
+
+describe("replaceFlowchartLabel", () => {
+  it("replaces only the selected definition's label and keeps the shape and links", () => {
+    const source = 'flowchart LR\n  A --> B["Boka tid"]:::active\n  B --> C[Boka tid]';
+    const label = indexFlowchartSource(source).nodes.get("B")!.label!;
+
+    expect(label.text).toBe("Boka tid");
+    expect(replaceFlowchartLabel(source, label, " Vänta på svar! ")).toBe(
+      'flowchart LR\n  A --> B["Vänta på svar!"]:::active\n  B --> C[Boka tid]',
+    );
+  });
+
+  it("edits line breaks and punctuation without changing the node shape", () => {
+    const source = 'flowchart LR\n  A[("Källa / KPP (primär)<br>Region #quot;A#quot;")] --> B';
+    const label = indexFlowchartSource(source).nodes.get("A")!.label!;
+
+    expect(label.text).toBe('Källa / KPP (primär)\nRegion "A"');
+    expect(replaceFlowchartLabel(source, label, 'Källa / KPP (ny)\nRegion "B"')).toBe(
+      'flowchart LR\n  A[("Källa / KPP (ny)<br/>Region #quot;B#quot;")] --> B',
+    );
+  });
+
+  it("preserves Markdown labels and requires a single label definition", () => {
+    const source = [
+      "flowchart LR",
+      '  A[Start] --> B[["Subroutine"]]',
+      '  A["Senaste"] --> C@{ label: "Metadata" }',
+      '  D["`**Markdown**`"] --> E',
+    ].join("\n");
+    const { nodes } = indexFlowchartSource(source);
+
+    expect(nodes.get("B")?.label?.text).toBe("Subroutine");
+    const markdown = nodes.get("D")!.label!;
+    expect(markdown.text).toBe("**Markdown**");
+    expect(replaceFlowchartLabel(source, markdown, "**Ny**\nRad 2")).toContain('D["`**Ny**\nRad 2`"]');
+    for (const id of ["A", "C", "E"]) expect(nodes.get(id)?.label).toBeUndefined();
+  });
+
+  it("keeps quotes and Mermaid-looking content within the label", () => {
+    const source = 'flowchart LR\nA[Start] --> B';
+    const label = indexFlowchartSource(source).nodes.get("A")!.label!;
+    expect(replaceFlowchartLabel(source, label, 'Tid"] --> Z["Nytt')).toBe(
+      'flowchart LR\nA["Tid#quot;] --> Z[#quot;Nytt"] --> B',
+    );
+    expect(replaceFlowchartLabel(source, label, "  ")).toBeUndefined();
   });
 });

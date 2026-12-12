@@ -13,6 +13,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import * as NativeSelect from "$lib/components/ui/native-select";
+  import { readInterfaceFont, saveInterfaceFont, type InterfaceFont } from "$lib/interface-font";
   import { Spinner } from "$lib/components/ui/spinner";
   import { Switch } from "$lib/components/ui/switch";
   import { aiApi, settingsApi, type AiProvider, type AppSettings, type OllamaModel } from "@/api/settings";
@@ -24,6 +25,7 @@
     type DiagramConfigOverrides,
   } from "@/features/diagrams/diagram-config";
 
+  let interfaceFont = $state<InterfaceFont>("mixed");
   let provider = $state<AiProvider>("ollama");
   let ollamaEnabled = $state(false);
   let selectedModel = $state("");
@@ -50,7 +52,10 @@
     settingsApi.saveDiagramDefaults(value),
   );
 
-  onMount(loadSettings);
+  onMount(() => {
+    interfaceFont = readInterfaceFont();
+    void loadSettings();
+  });
   onNavigate(async () => {
     await diagramAutosave.flush();
   });
@@ -152,11 +157,21 @@
       </Button>
       <div>
         <h1 class="text-lg font-semibold">Settings</h1>
-        <p class="text-muted-foreground text-xs">
-          Configure AI generation for Mermaid diagrams.
-        </p>
       </div>
     </header>
+
+    <Card.Root class="gap-3">
+      <Card.Header>
+        <Card.Title>Workspace</Card.Title>
+      </Card.Header>
+      <Card.Content class="flex flex-wrap items-center justify-between gap-2">
+        <Label for="interface-font">Interface font</Label>
+        <NativeSelect.Root id="interface-font" bind:value={interfaceFont} onchange={(event) => saveInterfaceFont(event.currentTarget.value === "mono" ? "mono" : "mixed")}>
+          <NativeSelect.Option value="mixed">Geist + Fira Code</NativeSelect.Option>
+          <NativeSelect.Option value="mono">Fira Code everywhere</NativeSelect.Option>
+        </NativeSelect.Root>
+      </Card.Content>
+    </Card.Root>
 
     <Card.Root>
       <Card.Header>

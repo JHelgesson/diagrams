@@ -84,7 +84,9 @@
     {/snippet}
 
     {#if selected}
-      <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
+      {#key selected.id}
+        <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
+      {/key}
     {:else if working}
       <p class="text-muted-foreground py-5 text-xs" role="status">Loading versions…</p>
     {:else if !error}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onNavigate } from "$app/navigation";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "$lib/components/ui/button";
   import { Pane, PaneGroup } from "$lib/components/ui/resizable";
@@ -8,6 +8,8 @@
   import { toast } from "svelte-sonner";
   import DiagramEditor from "./components/diagram-editor.svelte";
   import DiagramChat from "./components/diagram-chat.svelte";
+  import WorkspaceFind from "./components/workspace-find.svelte";
+  import type { FlowchartSource } from "./flowchart-source";
   import DiagramHeader from "./components/diagram-header.svelte";
   import DiagramVersions from "./components/diagram-versions.svelte";
   import PngExportDialog from "./components/png-export-dialog.svelte";
@@ -40,6 +42,9 @@
   let versionsOpen = $state(false);
   let chatEnabled = $state(false);
   let chatOpen = $state(false);
+  let findOpen = $state(false);
+  let flowchartIndex = $state.raw<{ source: string; index: FlowchartSource }>();
+  let chat = $state<ReturnType<typeof DiagramChat>>();
   const stackedChat = new MediaQuery("width < 64rem");
   let diagramEditor = $state<ReturnType<typeof DiagramEditor>>();
   let configLoading = $state(true);
@@ -60,6 +65,8 @@
     projectName,
     (message) => (error = message),
   );
+  let canChat = $derived(chatEnabled && document.loadedPath === diagramPath);
+  let openHistory = $derived(document.loadedPath === diagramPath ? () => (versionsOpen = true) : undefined);
   const configAutosave = new ConfigAutosave<DiagramConfigOverrides>((value) =>
     projectsApi.saveDiagramOverrides(projectName, diagramPath, value),
   );
@@ -128,6 +135,25 @@
     if (configLoaded) configAutosave.schedule(diagramOverrides);
   });
 
+  async function askAboutNode(id: string, label?: string) {
+    chatOpen = true;
+    await tick();
+    await chat?.askAboutNode(id, label);
+  }
+
+  async function reviewProposal() {
+    if (await chat?.reviewLatestProposal()) return;
+    toast.info("No applicable AI proposal. Ask Chat to propose a change.");
+    chatOpen = true;
+  }
+
+  function handleFindShortcut(event: KeyboardEvent) {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+    if (!findOpen && window.document.querySelector('[data-slot="dialog-content"][data-state="open"]')) return;
+    event.preventDefault();
+    findOpen = true;
+  }
+
   async function copyImage() {
     if (!document.renderedSvg) return;
 
@@ -143,10 +169,10 @@
   }
 </script>
 
+<svelte:window onkeydown={handleFindShortcut} />
+
 <DiagramHeader
-  {projectName}
   {diagramPath}
-  diagramType={definition?.label ?? "Unsupported"}
   saveStatus={document.saveStatus}
   canExport={!document.isRendering &&
     !document.renderError &&
@@ -155,10 +181,26 @@
   onExport={() => (exportOpen = true)}
   onCopy={copyImage}
   onConfigure={() => (configOpen = true)}
-  onHistory={document.loadedPath === diagramPath ? () => (versionsOpen = true) : undefined}
+  onHistory={openHistory}
+  onReview={canChat ? reviewProposal : undefined}
+  onFind={() => (findOpen = true)}
   {chatOpen}
-  onChat={chatEnabled && document.loadedPath === diagramPath ? () => (chatOpen = !chatOpen) : undefined}
+  onChat={canChat ? () => (chatOpen = !chatOpen) : undefined}
 />
+
+<WorkspaceFind bind:open={findOpen} tree={project.tree} source={document.source}
+  index={flowchartIndex?.source === document.source ? flowchartIndex.index : undefined}
+  actions={[
+    { label: "Diagram appearance", run: () => (configOpen = true) },
+    ...(openHistory ? [{ label: "Version history", run: openHistory }] : []),
+    ...(canChat ? [
+      { label: "Open diagram chat", run: () => (chatOpen = true) },
+      { label: "Review latest AI proposal", run: reviewProposal },
+    ] : []),
+  ]}
+  onFile={project.openDiagram}
+  onNode={(id) => diagramEditor?.revealNode(id)}
+  onCode={(range, source) => diagramEditor?.revealCode(range, source)} />
 
 <DiagramVersions bind:open={versionsOpen} project={projectName} path={diagramPath} source={document.source}
   config={resolvedConfig} onRestore={(expected, replacement) => replaceWithCheckpoint(expected, replacement, "beforeRestore")} />
@@ -199,10 +241,10 @@
   </Sheet.Content>
 </Sheet.Root>
 
-<div class="bg-muted/30 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-3 sm:p-5">
+<div class="bg-muted/30 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
   {#if error}
     <div
-      class="border-destructive/30 bg-destructive/5 text-destructive mb-3 flex items-center justify-between gap-3 rounded-2xl border px-4 py-2 text-xs"
+      class="border-destructive/30 bg-destructive/5 text-destructive m-2 flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs"
       role="alert"
     >
       <span>{error}</span>
@@ -221,9 +263,10 @@
       class="min-h-0 min-w-0 flex-1"
     >
       <Pane order={1} minSize={30} class="flex min-h-0 min-w-0">
-        <DiagramEditor bind:this={diagramEditor} type={definition.type} {document} config={resolvedConfig} />
+        <DiagramEditor bind:this={diagramEditor} bind:flowchartIndex type={definition.type} {document}
+          config={resolvedConfig} onAskNode={canChat ? askAboutNode : undefined} />
       </Pane>
-      <DiagramChat open={chatOpen} stacked={stackedChat.current} {projectName} {diagramPath}
+      <DiagramChat bind:this={chat} open={chatOpen} stacked={stackedChat.current} {projectName} {diagramPath}
         source={document.source} config={resolvedConfig} onClose={() => (chatOpen = false)}
         onApply={(expected, replacement) => replaceWithCheckpoint(expected, replacement, "beforeAi")} />
     </PaneGroup>
