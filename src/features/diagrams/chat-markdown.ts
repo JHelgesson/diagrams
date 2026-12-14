@@ -67,20 +67,45 @@ export function renderMarkdownPreview(content: string) {
   return renderMarkdown(markdown.lexer(content));
 }
 
+function isContextReplacement(token: Token): token is Tokens.Code {
+  return token.type === "code" && /^(?:markdown|md)[ \t]+replace[ \t]*$/i.test(token.lang ?? "");
+}
+
+function isContextBlock(token: Token): token is Tokens.Code {
+  if (token.type !== "code") return false;
+  const language = (token.lang ?? "").trim();
+  if (isContextReplacement(token)) return true;
+  if (/^(?:markdown|md)$/i.test(language)) {
+    const inner = markdown.lexer(token.text).filter((part) => part.type !== "space");
+    return !inner.every(isMermaidBlock);
+  }
+
+  // Some providers use a plain fence for a Markdown document.
+  return /^(?:text|plaintext)?$/i.test(language) &&
+    /^ {0,3}(?:#{1,6}[ \t]+\S|>\s*\S|[-*+][ \t]+\S|\d+\.[ \t]+\S)/m.test(token.text);
+}
+
 export function parseContextResponse(content: string, interrupted = false) {
   const tokens = markdown.lexer(content);
-  const blocks = tokens.filter((token): token is Tokens.Code =>
-    token.type === "code" && /^(?:markdown|md)[ \t]+replace[ \t]*$/i.test(token.lang ?? ""),
-  );
-  const target = blocks.length === 1 && canReview(blocks[0]) && !interrupted ? blocks[0] : undefined;
+  const blocks = tokens.filter(isContextReplacement);
+  const diagramBlock = tokens.some(isMermaidBlock);
+  const wrongTarget = tokens.some((token) => isMermaidBlock(token) && isReplacementBlock(token)) ||
+    (diagramBlock && blocks.length === 0);
+  const target = blocks.length === 1 && !wrongTarget && canReview(blocks[0]) && !interrupted ? blocks[0] : undefined;
+  const examples = !interrupted && !wrongTarget && blocks.length === 0
+    ? tokens.filter(isContextBlock).filter(canReview)
+    : [];
+  const displayedSeparately = new Set<Token>(target ? [target] : examples);
   return {
-    html: renderMarkdown(target ? tokens.filter((token) => token !== target) : tokens),
+    html: renderMarkdown(tokens.filter((token) => !displayedSeparately.has(token))),
     replacement: target?.text,
+    wrongTarget,
+    examples: examples.map((block) => block.text),
   };
 }
 
 export type ProposalIssue = "excerpt" | "interrupted" | "invalid" | "ambiguous";
-export type ChatPart = { kind: "markdown"; html: string } | { kind: "proposal" | "example"; code: string };
+export type ChatPart = { kind: "markdown"; html: string } | { kind: "proposal" | "example" | "contextBlock"; code: string };
 
 export async function parseChatMarkdown(content: string, {
   interrupted = false,
@@ -120,14 +145,20 @@ export async function parseChatMarkdown(content: string, {
     }
 
     for (const [index, token] of tokens.entries()) {
-      if (interrupted || !isMermaidBlock(token)) continue;
-      const isProposal = token === proposal;
-      const isExample = token !== candidate && !isReplacementBlock(token) && canReview(token);
-      if (!isProposal && !isExample) continue;
+      if (interrupted) break;
+      if (isContextBlock(token) && canReview(token)) {
+        appendMarkdown(index);
+        parts.push({ kind: "contextBlock", code: token.text });
+        start = index + 1;
+      } else if (isMermaidBlock(token)) {
+        const isProposal = token === proposal;
+        const isExample = token !== candidate && !isReplacementBlock(token) && canReview(token);
+        if (!isProposal && !isExample) continue;
 
-      appendMarkdown(index);
-      parts.push({ kind: isProposal ? "proposal" : "example", code: token.text.trim() });
-      start = index + 1;
+        appendMarkdown(index);
+        parts.push({ kind: isProposal ? "proposal" : "example", code: token.text.trim() });
+        start = index + 1;
+      }
     }
     appendMarkdown(tokens.length);
     return { parts, issue };

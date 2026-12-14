@@ -8,9 +8,10 @@
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
   import type { contextFolders } from "./context-scope";
 
-  let { folders, selected, disabled, onToggle, onPropose }: {
+  let { folders, selected, editTarget, disabled, onToggle, onPropose }: {
     folders: ReturnType<typeof contextFolders>;
     selected: string[];
+    editTarget: string;
     disabled: boolean;
     onToggle: (path: string, included: boolean) => void;
     onPropose: (path: string) => void;
@@ -45,6 +46,7 @@
               <label class="hover:bg-muted/70 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-xs">
                 <input type="checkbox" class="accent-primary size-4 shrink-0 rounded"
                   checked={selected.includes(file.path)}
+                  disabled={file.path === editTarget}
                   onchange={(event) => onToggle(file.path, event.currentTarget.checked)} />
                 <span class="truncate font-mono" title={file.path}>{file.name}</span>
               </label>

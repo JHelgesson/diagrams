@@ -32,10 +32,11 @@ fn diagram_chat_includes_the_current_source_and_keeps_previous_turns() {
     )
     .unwrap();
     assert!(matches!(messages[0].role, ChatRole::System));
-    assert!(messages[0].content.contains("```mermaid replace"));
+    assert!(messages[0].content.contains("`mermaid replace`"));
+    assert!(messages[0].content.contains("select Edit context"));
     assert!(!messages[0]
         .content
-        .contains("The user selected Propose change"));
+        .contains("The selected edit target is the Mermaid diagram"));
     assert_eq!(messages[1].content, "What is step A?");
     assert_eq!(messages[2].content, "It is the start.");
     assert!(messages[3]
@@ -60,7 +61,7 @@ fn diagram_chat_tells_the_model_when_the_user_selected_propose_change() {
     assert!(matches!(messages[0].role, ChatRole::System));
     assert!(messages[0]
         .content
-        .contains("The user selected Propose change"));
+        .contains("The selected edit target is the Mermaid diagram"));
     assert!(messages[1].content.ends_with("Add C"));
 }
 use crate::features::settings::model::{
@@ -256,10 +257,16 @@ fn propagates_client_errors() {
 fn context_proposals_include_the_selected_file_and_request_a_markdown_replacement() {
     use crate::features::projects::model::ContextDocument;
 
-    let documents = [ContextDocument {
-        path: "team/decisions.md".into(),
-        source: "# Decision\nUse the calendar.".into(),
-    }];
+    let documents = [
+        ContextDocument {
+            path: "team/decisions.md".into(),
+            source: "# Decision\nUse the calendar.".into(),
+        },
+        ContextDocument {
+            path: "shared.md".into(),
+            source: "# Vocabulary".into(),
+        },
+    ];
     let messages = build_messages(
         "flowchart LR",
         vec![ChatMessage {
@@ -273,11 +280,21 @@ fn context_proposals_include_the_selected_file_and_request_a_markdown_replacemen
     .unwrap();
 
     assert!(messages[0].content.contains("markdown replace"));
-    assert!(!messages[0].content.contains("mermaid replace"));
+    assert!(messages[0]
+        .content
+        .contains("Never return a top-level `mermaid replace`"));
+    assert!(!messages[0]
+        .content
+        .contains("The selected edit target is the Mermaid diagram"));
     assert!(messages[1]
         .content
-        .contains(&serde_json::json!(documents).to_string()));
+        .contains(&serde_json::json!(documents[0]).to_string()));
     assert!(messages[1]
         .content
-        .contains("User-selected Markdown target"));
+        .contains("Editable Markdown file (JSON)"));
+    assert!(messages[1]
+        .content
+        .contains("Mermaid diagram for reference"));
+    assert_eq!(messages[1].content.matches("team/decisions.md").count(), 1);
+    assert!(messages[1].content.contains("Other Markdown references"));
 }

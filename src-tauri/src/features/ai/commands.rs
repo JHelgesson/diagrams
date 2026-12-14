@@ -83,10 +83,23 @@ pub async fn chat_about_diagram(
         .read()?
         .into_iter()
         .flat_map(|exchange| {
+            let content = if let Some(file) = &exchange.context_target {
+                format!(
+                    "Previous turn · Markdown context edit ({})\n{}",
+                    file.path, exchange.question
+                )
+            } else if exchange.mode == DiagramChatMode::Propose {
+                format!(
+                    "Previous turn · Mermaid diagram edit\n{}",
+                    exchange.question
+                )
+            } else {
+                exchange.question
+            };
             [
                 ChatMessage {
                     role: ChatRole::User,
-                    content: exchange.question,
+                    content,
                 },
                 ChatMessage {
                     role: ChatRole::Assistant,

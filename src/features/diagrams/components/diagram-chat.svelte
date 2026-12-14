@@ -1,15 +1,17 @@
 <script lang="ts">
   import MessageSquareIcon from "@lucide/svelte/icons/message-square";
   import PencilLineIcon from "@lucide/svelte/icons/pencil-line";
+  import FileTextIcon from "@lucide/svelte/icons/file-text";
   import SendIcon from "@lucide/svelte/icons/send";
   import XIcon from "@lucide/svelte/icons/x";
   import { tick, untrack } from "svelte";
   import mermaid from "mermaid";
   import { aiApi, type DiagramChatExchange, type DiagramChatMode } from "@/api/settings";
-  import { errorMessage, type ContextDocument } from "@/api/projects";
+  import { errorMessage, projectsApi, type ContextDocument } from "@/api/projects";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
   import * as Dialog from "$lib/components/ui/dialog";
+  import * as NativeSelect from "$lib/components/ui/native-select";
   import { Label } from "$lib/components/ui/label";
   import { Handle, Pane } from "$lib/components/ui/resizable";
   import { Spinner } from "$lib/components/ui/spinner";
@@ -24,16 +26,20 @@
   import DiagramComparisonDialog from "./diagram-comparison-dialog.svelte";
 
   type Proposal = { code: string; source: string; applied?: boolean };
+  type ChatMode = DiagramChatMode | "context";
+  type ContextBlock = { code: string; original?: ContextDocument; applied?: boolean };
   type ContextProposal = { original: ContextDocument; replacement: string; applied?: boolean };
   type AssistantPart = Extract<ChatPart, { kind: "markdown" }>
     | { kind: "proposal" | "example"; proposal: Proposal }
+    | { kind: "contextBlock"; block: ContextBlock }
     | { kind: "contextProposal"; proposal: ContextProposal };
   type Turn = { role: "user"; content: string; contextPaths?: string[]; target?: string }
-    | { role: "assistant"; parts: AssistantPart[]; issue?: ProposalIssue; contextIssue?: boolean };
+    | { role: "assistant"; parts: AssistantPart[]; issue?: ProposalIssue; contextIssue?: "wrongTarget" | "incomplete" };
 
   const chatModes = [
     { id: "ask", label: "Ask", icon: MessageSquareIcon },
-    { id: "propose", label: "Propose change", icon: PencilLineIcon },
+    { id: "propose", label: "Edit diagram", icon: PencilLineIcon },
+    { id: "context", label: "Edit context", icon: FileTextIcon },
   ] as const;
 
   const proposalMessages: Record<ProposalIssue, string> = {
@@ -56,21 +62,38 @@
 
   const project = getProjectFilesContext();
   let folders = $derived(contextFolders(project.tree, diagramPath, project.contextRules));
+  let contextFiles = $derived(folders.flatMap(({ files }) => files));
   let contextOverrides = $state<Record<string, boolean>>({});
-  let contextPaths = $derived(folders.flatMap(({ files }) =>
-    files.filter((file) => contextOverrides[file.path] ?? file.included).map((file) => file.path),
-  ));
-  let contextTarget = $state<string>();
-  let contextReview = $state<ContextProposal>();
+  let contextTarget = $state("");
+  let mode = $state<ChatMode>("ask");
+  let editTarget = $derived(mode === "context" ? contextTarget : "");
+  let contextPaths = $derived(contextFiles
+    .filter((file) => file.path === editTarget || (contextOverrides[file.path] ?? file.included))
+    .map((file) => file.path),
+  );
+  let contextReview = $state<{ proposal: ContextProposal; fromBlock?: ContextBlock }>();
+  let contextBlock = $state<ContextBlock>();
+  let blockTarget = $state("");
+  let blockLoading = $state(false);
+  let blockError = $state("");
 
   function toggleContext(path: string, included: boolean) {
     contextOverrides = { ...contextOverrides, [path]: included };
-    if (!included && contextTarget === path) contextTarget = undefined;
+  }
+
+  function selectMode(nextMode: ChatMode) {
+    if (nextMode === mode) return;
+    if (nextMode === "context") {
+      const currentFile = contextFiles.find(({ path }) => path === project.contextEditor);
+      const previousFile = contextFiles.find(({ path }) => path === contextTarget);
+      contextTarget = currentFile?.path ?? previousFile?.path ?? (contextFiles.length === 1 ? contextFiles[0].path : "");
+    }
+    error = "";
+    mode = nextMode;
   }
 
   async function proposeContext(path: string) {
-    toggleContext(path, true);
-    mode = "ask";
+    selectMode("context");
     contextTarget = path;
     await tick();
     messageInput?.focus();
@@ -81,7 +104,6 @@
   let nodeContext = $state<{ id: string; label?: string }>();
   let messageInput = $state<HTMLTextAreaElement | null>(null);
   let historyLoad: Promise<void> | undefined;
-  let mode = $state<DiagramChatMode>("ask");
   let pending = $state(false);
   let loading = $state(true);
   let historyError = $state("");
@@ -122,15 +144,65 @@
     }
   }
 
+  function contextReplacement(original: ContextDocument, code: string) {
+    return original.source.endsWith("\n") ? code + "\n" : code;
+  }
+
+  function reviewContextBlock(block: ContextBlock) {
+    if (block.original) {
+      contextReview = {
+        proposal: { original: block.original, replacement: contextReplacement(block.original, block.code) },
+        fromBlock: block,
+      };
+      return;
+    }
+    blockTarget = contextFiles.find(({ path }) => path === (editTarget || project.contextEditor))?.path ??
+      (contextFiles.length === 1 ? contextFiles[0].path : "");
+    blockError = "";
+    contextBlock = block;
+  }
+
+  async function chooseContextTarget(event: SubmitEvent) {
+    event.preventDefault();
+    const block = contextBlock;
+    const target = blockTarget;
+    if (!block || blockLoading || !contextFiles.some(({ path }) => path === target)) return;
+    blockLoading = true;
+    blockError = "";
+    try {
+      if (project.contextEditor === target && !(await project.flushContext())) {
+        throw new Error("Save or close the Markdown file before reviewing a replacement.");
+      }
+      const original = { path: target, source: await projectsApi.readContext(projectName, target) };
+      contextBlock = undefined;
+      contextReview = {
+        proposal: { original, replacement: contextReplacement(original, block.code) },
+        fromBlock: block,
+      };
+    } catch (cause) {
+      blockError = errorMessage(cause);
+    } finally {
+      blockLoading = false;
+    }
+  }
+
   async function assistantTurn({ reply, source: snapshot, interrupted, mode, contextTarget }: DiagramChatExchange): Promise<Turn> {
     if (contextTarget) {
-      const { html, replacement } = parseContextResponse(reply, interrupted);
+      const { html, replacement, wrongTarget, examples } = parseContextResponse(reply, interrupted);
       const parts: AssistantPart[] = html ? [{ kind: "markdown", html }] : [];
       if (replacement !== undefined) {
-        const content = contextTarget.source.endsWith("\n") ? replacement + "\n" : replacement;
-        parts.push({ kind: "contextProposal", proposal: { original: contextTarget, replacement: content } });
+        parts.push({
+          kind: "contextProposal",
+          proposal: { original: contextTarget, replacement: contextReplacement(contextTarget, replacement) },
+        });
       }
-      return { role: "assistant", parts, contextIssue: replacement === undefined };
+      for (const code of examples) {
+        parts.push({ kind: "contextBlock", block: { code, original: contextTarget } });
+      }
+      const contextIssue = replacement === undefined && examples.length === 0
+        ? (wrongTarget ? "wrongTarget" : "incomplete")
+        : undefined;
+      return { role: "assistant", parts, contextIssue };
     }
 
     let markdown = reply;
@@ -144,9 +216,10 @@
     const { parts, issue } = await parseChatMarkdown(markdown, { interrupted, mode, validateReplacement });
     return {
       role: "assistant",
-      parts: parts.map((part) => part.kind === "markdown" ? part : {
-        kind: part.kind,
-        proposal: { code: part.code, source: snapshot },
+      parts: parts.map((part) => {
+        if (part.kind === "markdown") return part;
+        if (part.kind === "contextBlock") return { kind: "contextBlock", block: { code: part.code } };
+        return { kind: part.kind, proposal: { code: part.code, source: snapshot } };
       }),
       issue,
     };
@@ -226,7 +299,7 @@
     event.preventDefault();
     const question = draft.trim();
     if (!question || loading || project.loading || historyError || pending || applying || checkingExample) return;
-    if (contextTarget && !contextPaths.includes(contextTarget)) {
+    if (mode === "context" && !contextPaths.includes(editTarget)) {
       error = "The selected Markdown target is unavailable. Choose a context file again.";
       return;
     }
@@ -237,7 +310,8 @@
       : question;
     const snapshot = source;
     const attachedPaths = contextPaths;
-    const target = contextTarget;
+    const target = editTarget || undefined;
+    const requestMode = mode === "context" ? "ask" : mode;
     const editedPath = project.contextEditor;
     const previousTurns = turns;
     turns = [...turns, { role: "user", content, contextPaths: attachedPaths, target }];
@@ -251,9 +325,8 @@
       if (editedPath && attachedPaths.includes(editedPath) && !(await project.flushContext())) {
         throw new Error("Save the open Markdown file before including it in your message.");
       }
-      await showHistory(await aiApi.chatAboutDiagram(projectName, diagramPath, snapshot, content, mode, attachedPaths, target));
+      await showHistory(await aiApi.chatAboutDiagram(projectName, diagramPath, snapshot, content, requestMode, attachedPaths, target));
       contextOverrides = {};
-      contextTarget = undefined;
     } catch (cause) {
       turns = previousTurns;
       draft = question;
@@ -346,12 +419,21 @@
                   <div class="prose prose-sm dark:prose-invert prose-ol:ps-5 prose-ul:ps-5 prose-li:my-1 prose-h1:text-base prose-h2:text-sm prose-h3:text-sm prose-pre:bg-background prose-pre:text-foreground prose-pre:border prose-pre:p-2 prose-pre:max-h-56 prose-pre:overflow-auto wrap-anywhere max-w-none overflow-x-auto text-xs leading-relaxed">
                     {@html part.html}
                   </div>
+                {:else if part.kind === "contextBlock"}
+                  <div class="my-2">
+                    <pre class="bg-background mb-2 max-h-56 overflow-auto rounded-lg border p-2 text-[0.7rem]"><code>{part.block.code}</code></pre>
+                    <Button size="sm" variant="outline"
+                      disabled={pending || loading || part.block.applied || (!part.block.original && !contextFiles.length)}
+                      onclick={() => reviewContextBlock(part.block)}>
+                      {part.block.applied ? "Applied" : "Review as context change"}
+                    </Button>
+                  </div>
                 {:else if part.kind === "contextProposal"}
                   {@const proposal = part.proposal}
                   <div class="bg-background my-2 grid gap-2 rounded-lg border p-2">
                     <p class="truncate font-mono text-xs" title={proposal.original.path}>{proposal.original.path}</p>
                     <Button size="sm" variant="outline" class="justify-self-start" disabled={pending || proposal.applied || proposal.original.source === proposal.replacement}
-                      onclick={() => { contextReview = proposal; }}>
+                      onclick={() => { contextReview = { proposal }; }}>
                       {proposal.applied ? "Applied" : proposal.original.source === proposal.replacement ? "No changes" : "Review context change"}
                     </Button>
                   </div>
@@ -373,7 +455,11 @@
                 {/if}
               {/each}
               {#if turn.contextIssue}
-                <p class="text-muted-foreground mt-2 text-[0.65rem]">Ask for a complete Markdown replacement to review the change.</p>
+                <p class="text-muted-foreground mt-2 text-xs">
+                  {turn.contextIssue === "wrongTarget"
+                    ? "The model returned Mermaid for a Markdown edit. Send the request again with the context file selected."
+                    : "Ask for a complete Markdown replacement to review the change."}
+                </p>
               {/if}
               {#if turn.issue}
                 <p class="text-muted-foreground mt-2 text-[0.65rem]">{proposalMessages[turn.issue]}</p>
@@ -396,17 +482,32 @@
               onclick={() => (nodeContext = undefined)}><XIcon /></Button>
           </div>
         {/if}
-        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-          <ChatContextPicker {folders} selected={contextPaths} disabled={pending || applying}
-            onToggle={toggleContext} onPropose={proposeContext} />
-          {#if contextTarget}
-            <div class="bg-primary/8 text-primary flex max-w-full items-center gap-1 rounded-md pl-2 text-xs">
-              <span class="truncate" title={contextTarget}>Editing context · {contextTarget}</span>
-              <Button size="icon-xs" variant="ghost" type="button" aria-label="Cancel context proposal" disabled={pending}
-                onclick={() => (contextTarget = undefined)}><XIcon /></Button>
-            </div>
-          {/if}
+        <div class="border-border/70 bg-muted/75 flex w-fit max-w-full flex-wrap gap-0.5 rounded-xl border p-0.5"
+          role="group" aria-label="Chat mode">
+          {#each chatModes as { id, label, icon: Icon } (id)}
+            <Button type="button" variant="ghost" size="sm" aria-pressed={mode === id} title={label} disabled={pending}
+              onclick={() => selectMode(id)}
+              class="text-muted-foreground hover:bg-background/65 aria-pressed:border-border/80 aria-pressed:bg-background aria-pressed:text-foreground dark:aria-pressed:bg-card group/mode h-7 shrink-0 gap-1.5 rounded-lg px-2 text-xs font-semibold aria-pressed:shadow-xs">
+              <Icon class="group-aria-pressed/mode:text-primary dark:group-aria-pressed/mode:text-primary-foreground size-3.5" aria-hidden="true" />
+              {label}
+            </Button>
+          {/each}
         </div>
+        {#if mode === "context"}
+          {#if contextFiles.length}
+            <div class="grid min-w-0 gap-1">
+              <Label for="context-edit-target" class="text-xs">Markdown file to edit</Label>
+              <NativeSelect.Root id="context-edit-target" size="sm" class="w-full" bind:value={contextTarget} disabled={pending}>
+                <NativeSelect.Option value="">Choose a Markdown file…</NativeSelect.Option>
+                {#each contextFiles as file (file.path)}
+                  <NativeSelect.Option value={file.path}>{file.path}</NativeSelect.Option>
+                {/each}
+              </NativeSelect.Root>
+            </div>
+          {:else}
+            <p class="text-muted-foreground text-xs">Create a Markdown context file to propose an edit.</p>
+          {/if}
+        {/if}
         <Label for="diagram-chat-message" class="sr-only">Message</Label>
         <Textarea
           id="diagram-chat-message"
@@ -414,22 +515,13 @@
           bind:value={draft}
           onkeydown={handleMessageKeydown}
           rows={2}
-          placeholder={contextTarget ? "Describe the context change…" : mode === "propose" ? "Describe the change you want…" : "Ask about the diagram…"}
+          placeholder={mode === "context" ? "Describe the Markdown change…" : mode === "propose" ? "Describe the diagram change…" : "Ask about the diagram or its context…"}
           readonly={pending}
         />
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="border-border/70 bg-muted/75 inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-xl border p-0.5"
-            role="group" aria-label="Chat mode">
-            {#each chatModes as { id, label, icon: Icon } (id)}
-              <Button type="button" variant="ghost" size="sm" aria-pressed={!contextTarget && mode === id} title={label} disabled={pending}
-                onclick={() => { mode = id; contextTarget = undefined; }}
-                class="text-muted-foreground hover:bg-background/65 aria-pressed:border-border/80 aria-pressed:bg-background aria-pressed:text-foreground dark:aria-pressed:bg-card group/mode h-7 min-w-0 shrink gap-1.5 rounded-lg px-2.5 text-xs font-semibold aria-pressed:shadow-xs">
-                <Icon class="group-aria-pressed/mode:text-primary dark:group-aria-pressed/mode:text-primary-foreground size-3.5" aria-hidden="true" />
-                <span class="truncate">{label}</span>
-              </Button>
-            {/each}
-          </div>
-          <Button type="submit" size="sm" class="ml-auto" disabled={loading || project.loading || Boolean(historyError) || pending || applying || checkingExample || !draft.trim()}>
+          <ChatContextPicker {folders} selected={contextPaths} {editTarget} disabled={pending || applying}
+            onToggle={toggleContext} onPropose={proposeContext} />
+          <Button type="submit" size="sm" class="ml-auto" disabled={loading || project.loading || Boolean(historyError) || pending || applying || checkingExample || !draft.trim() || (mode === "context" && !contextPaths.includes(editTarget))}>
             <SendIcon />Send
           </Button>
         </div>
@@ -482,11 +574,44 @@
 </Dialog.Root>
 
 
+<Dialog.Root open={Boolean(contextBlock)}
+  onOpenChange={(open) => { if (!open && !blockLoading) contextBlock = undefined; }}>
+  {#if contextBlock}
+    <Dialog.Content escapeKeydownBehavior={blockLoading ? "ignore" : "close"}
+      interactOutsideBehavior={blockLoading ? "ignore" : "close"} showCloseButton={!blockLoading}>
+      <Dialog.Header>
+        <Dialog.Title>Choose a context file</Dialog.Title>
+        <Dialog.Description>The reply had no target file. Choose where to review this text as a replacement.</Dialog.Description>
+      </Dialog.Header>
+      <form class="grid gap-3" onsubmit={chooseContextTarget}>
+        <div class="grid gap-2">
+          <Label for="context-block-target">Markdown file</Label>
+          <NativeSelect.Root id="context-block-target" class="w-full" bind:value={blockTarget} disabled={blockLoading}>
+            <NativeSelect.Option value="">Choose a Markdown file…</NativeSelect.Option>
+            {#each contextFiles as file (file.path)}
+              <NativeSelect.Option value={file.path}>{file.path}</NativeSelect.Option>
+            {/each}
+          </NativeSelect.Root>
+        </div>
+        {#if blockError}<p class="text-destructive text-xs" role="alert">{blockError}</p>{/if}
+        <Dialog.Footer>
+          <Button type="button" variant="outline" onclick={() => (contextBlock = undefined)} disabled={blockLoading}>Cancel</Button>
+          <Button type="submit" disabled={blockLoading || !blockTarget}>Review replacement</Button>
+        </Dialog.Footer>
+      </form>
+    </Dialog.Content>
+  {/if}
+</Dialog.Root>
+
 {#if contextReview}
-  <ContextChangeReview original={contextReview.original} replacement={contextReview.replacement}
+  <ContextChangeReview original={contextReview.proposal.original} replacement={contextReview.proposal.replacement}
     onClose={() => (contextReview = undefined)}
     onApplied={() => {
-      if (contextReview) contextReview.applied = true;
+      if (contextReview?.fromBlock) {
+        contextReview.fromBlock.applied = true;
+      } else if (contextReview) {
+        contextReview.proposal.applied = true;
+      }
       contextReview = undefined;
       applied = "Context updated.";
     }} />

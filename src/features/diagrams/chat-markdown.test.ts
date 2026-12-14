@@ -146,7 +146,7 @@ describe("parseChatMarkdown", () => {
 
   it("promotes a single ordinary block in propose mode after validating it", async () => {
     const code = "flowchart LR\nA --> B";
-    const content = `\`\`\`mermaid\n${code}\n\`\`\``;
+    const content = "```mermaid\n" + code + "\n```";
     const validateReplacement = vi.fn(async () => true);
     const { parts, issue } = await parseChatMarkdown(content, { mode: "propose", validateReplacement });
 
@@ -171,12 +171,44 @@ describe("parseContextResponse", () => {
     const source = "# New rules\n\n```mermaid\nflowchart LR\nA --> B\n```";
     const result = parseContextResponse("Updated.\n\n````markdown replace\n" + source + "\n````");
 
-    expect(result).toEqual({ html: "<p>Updated.</p>", replacement: source });
+    expect(result).toEqual({ html: "<p>Updated.</p>", replacement: source, wrongTarget: false, examples: [] });
   });
 
-  it("keeps ordinary Markdown examples and interrupted replacements read-only", () => {
-    for (const [info, interrupted] of [["markdown", false], ["markdown replace", true]] as const) {
-      expect(parseContextResponse(`\`\`\`${info}\n# Example\n\`\`\``, interrupted).replacement).toBeUndefined();
-    }
+  it.each(["markdown", "md", "", "text"])("offers a manual review of complete Markdown in a %s fence", (info) => {
+    const result = parseContextResponse("```" + info + "\n# Example\n```");
+    expect(result).toMatchObject({ replacement: undefined, examples: ["# Example"] });
+  });
+
+  it("keeps interrupted or unclosed replacements read-only", () => {
+    expect(parseContextResponse("```markdown replace\n# Example\n```", true))
+      .toMatchObject({ replacement: undefined, examples: [] });
+    expect(parseContextResponse("```markdown\n# Example"))
+      .toMatchObject({ replacement: undefined, examples: [] });
+  });
+
+  it("never offers a context replacement when a Mermaid replacement is also present", () => {
+    const diagram = "```mermaid replace\nflowchart LR\nA --> B\n```";
+    const mixed = "```markdown replace\n# Decisions\n```\n\n" + diagram;
+
+    expect(parseContextResponse(diagram)).toMatchObject({ replacement: undefined, wrongTarget: true });
+    expect(parseContextResponse(mixed)).toMatchObject({ replacement: undefined, wrongTarget: true });
+  });
+});
+
+describe("Markdown blocks in saved conversations", () => {
+  it.each(["markdown replace", "markdown", ""])("offers a file choice for an untargeted %s block", async (info) => {
+    const code = "# Context\n\n- Keep this decision.";
+    const validateReplacement = vi.fn(async () => true);
+    const { parts } = await parseChatMarkdown("```" + info + "\n" + code + "\n```", { validateReplacement });
+
+    expect(parts).toEqual([{ kind: "contextBlock", code }]);
+    expect(validateReplacement).not.toHaveBeenCalled();
+  });
+
+  it("leaves interrupted Markdown and ordinary programming examples as rendered text", async () => {
+    const interrupted = await parseChatMarkdown("```markdown replace\n# Context\n```", { interrupted: true });
+    const example = await parseChatMarkdown("```typescript\nconst value = 2;\n```");
+    expect(reviewable(interrupted.parts)).toEqual([]);
+    expect(reviewable(example.parts)).toEqual([]);
   });
 });
