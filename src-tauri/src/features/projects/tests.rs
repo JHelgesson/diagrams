@@ -86,7 +86,9 @@ fn supports_nested_crud_and_directory_first_sorting() {
         )
         .unwrap();
     assert_eq!(
-        service.read_diagram("project", "z-folder/nested.mmd").unwrap(),
+        service
+            .read_diagram("project", "z-folder/nested.mmd")
+            .unwrap(),
         "flowchart LR\n  A --> B\n"
     );
     service
@@ -320,4 +322,123 @@ fn refuses_to_overwrite_invalid_project_configuration() {
         "invalidConfig"
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "{ invalid");
+}
+
+#[test]
+fn context_respects_folder_ancestry_and_preserves_external_edits() {
+    let (_temp, service) = service();
+    let project = "Context";
+    service.create_project(project).unwrap();
+    for folder in ["Booking", "Other"] {
+        service
+            .create_entry(
+                project,
+                CreateEntryRequest {
+                    parent_path: String::new(),
+                    name: folder.into(),
+                    kind: EntryKind::Folder,
+                    content: None,
+                },
+            )
+            .unwrap();
+    }
+    service
+        .create_entry(
+            project,
+            CreateEntryRequest {
+                parent_path: "Booking".into(),
+                name: "booking.mmd".into(),
+                kind: EntryKind::File,
+                content: Some("flowchart LR\nA-->B".into()),
+            },
+        )
+        .unwrap();
+
+    let shared = service.create_context(project, "", "shared.MD").unwrap();
+    let local = service
+        .create_context(project, "Booking", "purpose.markdown")
+        .unwrap();
+    let unrelated = service
+        .create_context(project, "Other", "decisions.md")
+        .unwrap();
+    service
+        .write_context(project, &shared.path, "", "# Shared vocabulary")
+        .unwrap();
+    service
+        .write_context(project, &local.path, "", "Externally revised")
+        .unwrap();
+    assert_eq!(
+        service
+            .write_context(project, &local.path, "", "Old proposal")
+            .unwrap_err()
+            .code,
+        "contextChanged"
+    );
+    let docs = service
+        .context_documents(
+            project,
+            "Booking/booking.mmd",
+            vec![shared.path.clone(), local.path.clone(), local.path.clone()],
+        )
+        .unwrap();
+    assert_eq!(docs.len(), 2);
+    assert_eq!(docs[0].source, "# Shared vocabulary");
+    assert_eq!(docs[1].source, "Externally revised");
+    assert_eq!(
+        service
+            .context_documents(project, "Booking/booking.mmd", vec![unrelated.path])
+            .unwrap_err()
+            .code,
+        "invalidPath"
+    );
+    assert_eq!(
+        service
+            .read_context(project, "Booking/booking.mmd")
+            .unwrap_err()
+            .code,
+        "invalidPath"
+    );
+}
+
+#[test]
+fn creating_and_renaming_context_keeps_the_folder_selection() {
+    use super::model::ContextSelection;
+
+    let (_temp, service) = service();
+    let project = "Context";
+    service.create_project(project).unwrap();
+    service.create_context(project, "", "one.md").unwrap();
+    service
+        .rename_entry(
+            project,
+            RenameEntryRequest {
+                path: "one.md".into(),
+                new_name: "two.markdown".into(),
+                kind: EntryKind::File,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        service.get_diagram_config(project).unwrap().context[""].files,
+        ["two.markdown"]
+    );
+    service
+        .save_context_selection(
+            project,
+            "",
+            ContextSelection {
+                all_markdown: true,
+                files: vec![],
+            },
+        )
+        .unwrap();
+    service.create_context(project, "", "three.md").unwrap();
+    let selection = &service.get_diagram_config(project).unwrap().context[""];
+    assert!(selection.all_markdown);
+    assert!(selection.files.is_empty());
+    assert!(service
+        .list_project_tree(project)
+        .unwrap()
+        .iter()
+        .any(|entry| entry.name == "three.md"));
 }

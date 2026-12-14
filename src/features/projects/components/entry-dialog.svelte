@@ -69,8 +69,8 @@
       </Dialog.Title>
       <Dialog.Description>
         {kind === "file"
-          ? `Diagram files use the ${defaultDiagramExtension} extension.`
-          : "Folders can contain diagrams and other folders."}
+          ? creatingDiagram ? `Diagram files use the ${defaultDiagramExtension} extension.` : "Keep the file extension when changing its name."
+          : "Folders can contain diagrams, Markdown files and other folders."}
       </Dialog.Description>
     </Dialog.Header>
 

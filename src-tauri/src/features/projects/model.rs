@@ -10,6 +10,8 @@ pub struct ProjectDiagramConfig {
     pub defaults: DiagramConfigOverrides,
     #[serde(default)]
     pub diagrams: BTreeMap<String, DiagramConfigOverrides>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, ContextSelection>,
 }
 
 impl Default for ProjectDiagramConfig {
@@ -18,8 +20,24 @@ impl Default for ProjectDiagramConfig {
             version: 1,
             defaults: Default::default(),
             diagrams: Default::default(),
+            context: Default::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextSelection {
+    #[serde(default)]
+    pub all_markdown: bool,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ContextDocument {
+    pub path: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

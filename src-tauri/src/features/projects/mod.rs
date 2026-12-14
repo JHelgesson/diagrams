@@ -1,7 +1,7 @@
 pub mod commands;
 
 pub(crate) mod error;
-mod model;
+pub(crate) mod model;
 mod path_security;
 mod service;
 mod versions;

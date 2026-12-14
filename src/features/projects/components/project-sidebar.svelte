@@ -9,6 +9,7 @@
   import SettingsIcon from "@lucide/svelte/icons/settings";
   import ProjectTreeNode from "./project-tree-node.svelte";
   import { Button } from "$lib/components/ui/button";
+  import FileTextIcon from "@lucide/svelte/icons/file-text";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import type { EntryKind, Project, TreeNode } from "@/api/projects";
@@ -22,12 +23,15 @@
     loadingProjects = false,
     onselect,
     oncreate,
+    oncontext,
+    onnewcontext,
     onrename,
     onmovetotrash,
     onrefresh,
     onrefreshprojects,
     onopenproject,
     onnewproject,
+    onsettings,
   }: {
     projectName: string;
     tree: TreeNode[];
@@ -36,6 +40,8 @@
     projects: Project[];
     loadingProjects?: boolean;
     onselect: (node: TreeNode) => void;
+    oncontext: (folder: string) => void;
+    onnewcontext: (folder: string) => void;
     oncreate: (parentPath: string, kind: EntryKind) => void;
     onrename: (node: TreeNode) => void;
     onmovetotrash: (node: TreeNode) => void;
@@ -43,6 +49,7 @@
     onrefreshprojects: () => void;
     onopenproject: (name: string) => void;
     onnewproject: () => void;
+    onsettings: () => void;
   } = $props();
 </script>
 
@@ -75,6 +82,9 @@
             {/each}
           {/if}
           <DropdownMenu.Separator />
+          <DropdownMenu.Item onclick={() => oncontext("")}><FileTextIcon />Project context</DropdownMenu.Item>
+          <DropdownMenu.Item onclick={() => onnewcontext("")}><FilePlusIcon />New context…</DropdownMenu.Item>
+          <DropdownMenu.Separator />
           <DropdownMenu.Item onclick={onnewproject}>
             <PlusIcon />
             New project
@@ -100,7 +110,7 @@
   <Sidebar.Content class="gap-1 p-1.5">
     <div class="flex items-center justify-between px-2">
       <span class="text-muted-foreground text-[0.62rem] font-semibold tracking-widest uppercase">
-        Diagrams
+        Files
       </span>
       <div class="flex">
         <Button
@@ -124,7 +134,7 @@
 
     {#if tree.length === 0}
       <p class="text-muted-foreground px-3 py-8 text-center text-xs">
-        This project has no diagrams.
+        This project has no files.
       </p>
     {:else}
       <div role="tree" aria-label="Project files" class="select-none">
@@ -134,6 +144,8 @@
             {activePath}
             {onselect}
             {oncreate}
+          {oncontext}
+          {onnewcontext}
             {onrename}
             {onmovetotrash}
           />
@@ -144,6 +156,11 @@
   <Sidebar.Footer class="border-t p-1.5">
     <Button
       href={resolve("/settings")}
+      onclick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        onsettings();
+      }}
       variant="ghost"
       size="sm"
       class="w-full justify-start rounded-md"

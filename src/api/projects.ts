@@ -26,6 +26,16 @@ export interface TreeNode {
   children: TreeNode[];
 }
 
+export interface ContextSelection {
+  allMarkdown: boolean;
+  files: string[];
+}
+
+export interface ContextDocument {
+  path: string;
+  source: string;
+}
+
 export interface ProjectError {
   code: string;
   message: string;
@@ -66,6 +76,14 @@ export const projectsApi = {
     invoke<string>("read_diagram", { project, path }),
   writeDiagram: (project: string, path: string, content: string) =>
     invoke<void>("write_diagram", { project, path, content }),
+  readContext: (project: string, path: string) =>
+    invoke<string>("read_context_file", { project, path }),
+  writeContext: (project: string, path: string, expected: string, content: string) =>
+    invoke<void>("write_context_file", { project, path, expected, content }),
+  createContext: (project: string, folder: string, name: string) =>
+    invoke<TreeNode>("create_context_file", { project, folder, name }),
+  saveContextSelection: (project: string, folder: string, selection: ContextSelection) =>
+    invoke<void>("save_context_selection", { project, folder, selection }),
   listVersions: (project: string, path: string) =>
     invoke<DiagramVersion[]>("list_diagram_versions", { project, path }),
   saveVersion: (project: string, path: string, source: string, reason: VersionReason) =>

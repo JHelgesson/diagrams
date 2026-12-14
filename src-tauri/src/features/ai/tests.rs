@@ -27,6 +27,8 @@ fn diagram_chat_includes_the_current_source_and_keeps_previous_turns() {
             },
         ],
         DiagramChatMode::Ask,
+        &[],
+        None,
     )
     .unwrap();
     assert!(matches!(messages[0].role, ChatRole::System));
@@ -51,6 +53,8 @@ fn diagram_chat_tells_the_model_when_the_user_selected_propose_change() {
             content: "Add C".into(),
         }],
         DiagramChatMode::Propose,
+        &[],
+        None,
     )
     .unwrap();
     assert!(matches!(messages[0].role, ChatRole::System));
@@ -246,4 +250,34 @@ fn propagates_client_errors() {
     .unwrap_err();
 
     assert_eq!(error.code, "testError");
+}
+
+#[test]
+fn context_proposals_include_the_selected_file_and_request_a_markdown_replacement() {
+    use crate::features::projects::model::ContextDocument;
+
+    let documents = [ContextDocument {
+        path: "team/decisions.md".into(),
+        source: "# Decision\nUse the calendar.".into(),
+    }];
+    let messages = build_messages(
+        "flowchart LR",
+        vec![ChatMessage {
+            role: ChatRole::User,
+            content: "Add the second decision".into(),
+        }],
+        DiagramChatMode::Propose,
+        &documents,
+        Some(&documents[0].path),
+    )
+    .unwrap();
+
+    assert!(messages[0].content.contains("markdown replace"));
+    assert!(!messages[0].content.contains("mermaid replace"));
+    assert!(messages[1]
+        .content
+        .contains(&serde_json::json!(documents).to_string()));
+    assert!(messages[1]
+        .content
+        .contains("User-selected Markdown target"));
 }

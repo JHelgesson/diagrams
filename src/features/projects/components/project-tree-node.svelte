@@ -4,8 +4,10 @@
   import FolderIcon from "@lucide/svelte/icons/folder";
   import FolderOpenIcon from "@lucide/svelte/icons/folder-open";
   import MoreHorizontalIcon from "@lucide/svelte/icons/more-horizontal";
+  import FileTextIcon from "@lucide/svelte/icons/file-text";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import type { EntryKind, TreeNode } from "@/api/projects";
+  import { isMarkdownFile } from "@/features/context/context-scope";
   import ProjectTreeNode from "./project-tree-node.svelte";
 
   let {
@@ -14,6 +16,8 @@
     depth = 0,
     onselect,
     oncreate,
+    oncontext,
+    onnewcontext,
     onrename,
     onmovetotrash,
   }: {
@@ -21,6 +25,8 @@
     activePath: string | null;
     depth?: number;
     onselect: (node: TreeNode) => void;
+    oncontext: (folder: string) => void;
+    onnewcontext: (folder: string) => void;
     oncreate: (parentPath: string, kind: EntryKind) => void;
     onrename: (node: TreeNode) => void;
     onmovetotrash: (node: TreeNode) => void;
@@ -56,7 +62,11 @@
         {/if}
       {:else}
         <span class="w-3 shrink-0"></span>
-        <FileCodeIcon class="text-muted-foreground size-3.5 shrink-0" />
+        {#if isMarkdownFile(node.name)}
+          <FileTextIcon class="text-muted-foreground size-3.5 shrink-0" />
+        {:else}
+          <FileCodeIcon class="text-muted-foreground size-3.5 shrink-0" />
+        {/if}
       {/if}
       <span class="truncate font-mono">{node.name}</span>
     </button>
@@ -77,6 +87,9 @@
             New folder
           </DropdownMenu.Item>
           <DropdownMenu.Separator />
+          <DropdownMenu.Item onclick={() => oncontext(node.path)}>Folder context</DropdownMenu.Item>
+          <DropdownMenu.Item onclick={() => onnewcontext(node.path)}>New context…</DropdownMenu.Item>
+          <DropdownMenu.Separator />
         {/if}
         <DropdownMenu.Item onclick={() => onrename(node)}>Rename</DropdownMenu.Item>
         <DropdownMenu.Item class="text-destructive" onclick={() => onmovetotrash(node)}>
@@ -95,6 +108,8 @@
           depth={depth + 1}
           {onselect}
           {oncreate}
+          {oncontext}
+          {onnewcontext}
           {onrename}
           {onmovetotrash}
         />

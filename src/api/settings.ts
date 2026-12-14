@@ -1,3 +1,4 @@
+import type { ContextDocument } from "./projects";
 import { invoke } from "@tauri-apps/api/core";
 import type { DiagramConfigOverrides } from "@/features/diagrams/diagram-config";
 
@@ -37,6 +38,8 @@ export interface DiagramChatExchange {
   source: string;
   interrupted?: boolean;
   mode?: DiagramChatMode;
+  contextPaths?: string[];
+  contextTarget?: ContextDocument;
 }
 
 export const settingsApi = {
@@ -60,6 +63,10 @@ export const aiApi = {
     invoke<string>("generate_diagram", { description }),
   getDiagramChatHistory: (project: string, path: string) =>
     invoke<DiagramChatExchange[]>("get_diagram_chat_history", { project, path }),
-  chatAboutDiagram: (project: string, path: string, source: string, question: string, mode: DiagramChatMode) =>
-    invoke<DiagramChatExchange[]>("chat_about_diagram", { project, path, source, question, mode }),
+  chatAboutDiagram: (
+    project: string, path: string, source: string, question: string, mode: DiagramChatMode,
+    contextPaths: string[], contextTarget?: string,
+  ) => invoke<DiagramChatExchange[]>("chat_about_diagram", {
+    project, path, source, question, mode, contextPaths, contextTarget,
+  }),
 };

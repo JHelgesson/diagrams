@@ -63,6 +63,22 @@ function renderMarkdown(tokens: Token[]) {
   }).trim();
 }
 
+export function renderMarkdownPreview(content: string) {
+  return renderMarkdown(markdown.lexer(content));
+}
+
+export function parseContextResponse(content: string, interrupted = false) {
+  const tokens = markdown.lexer(content);
+  const blocks = tokens.filter((token): token is Tokens.Code =>
+    token.type === "code" && /^(?:markdown|md)[ \t]+replace[ \t]*$/i.test(token.lang ?? ""),
+  );
+  const target = blocks.length === 1 && canReview(blocks[0]) && !interrupted ? blocks[0] : undefined;
+  return {
+    html: renderMarkdown(target ? tokens.filter((token) => token !== target) : tokens),
+    replacement: target?.text,
+  };
+}
+
 export type ProposalIssue = "excerpt" | "interrupted" | "invalid" | "ambiguous";
 export type ChatPart = { kind: "markdown"; html: string } | { kind: "proposal" | "example"; code: string };
 

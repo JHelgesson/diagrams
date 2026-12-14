@@ -86,6 +86,8 @@ mod tests {
                 source: source.to_owned(),
                 interrupted: false,
                 mode: Default::default(),
+                context_paths: Vec::new(),
+                context_target: None,
             })
             .unwrap();
 

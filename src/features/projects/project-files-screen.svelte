@@ -5,7 +5,9 @@
   import { Button } from "$lib/components/ui/button";
   import * as Sheet from "$lib/components/ui/sheet";
   import { settingsApi } from "@/api/settings";
-  import { errorMessage, projectsApi } from "@/api/projects";
+  import ContextEditor from "@/features/context/context-editor.svelte";
+  import DiagramHeader from "@/features/diagrams/components/diagram-header.svelte";
+  import { errorMessage, projectsApi, type SaveStatus } from "@/api/projects";
   import DiagramConfigForm from "@/features/diagrams/components/diagram-config-form.svelte";
   import { ConfigAutosave } from "@/features/diagrams/config-autosave.svelte";
   import {
@@ -17,6 +19,7 @@
 
   let { projectName }: { projectName: string } = $props();
   const project = getProjectFilesContext();
+  let markdownStatus = $state<SaveStatus>("idle");
   let configOpen = $state(false);
   let configLoading = $state(true);
   let configLoaded = $state(false);
@@ -61,63 +64,70 @@
   });
 </script>
 
-<ProjectHeader
-  {projectName}
-  onswitchproject={project.switchProject}
-  onsettings={() => (configOpen = true)}
-/>
+{#if project.contextEditor}
+  <DiagramHeader filePath={project.contextEditor} saveStatus={markdownStatus} onCloseFile={project.closeContextFile} />
+  {#key project.contextEditor}
+    <ContextEditor path={project.contextEditor} bind:saveStatus={markdownStatus} />
+  {/key}
+{:else}
+  <ProjectHeader
+    {projectName}
+    onswitchproject={project.switchProject}
+    onsettings={() => (configOpen = true)}
+  />
 
-<Sheet.Root bind:open={configOpen}>
-  <Sheet.Content class="overflow-y-auto sm:max-w-xl">
-    <Sheet.Header class="border-b p-5 pr-14">
-      <Sheet.Title>Project diagram defaults</Sheet.Title>
-      <Sheet.Description>
-        Overrides inherited by diagrams in {projectName}.
-      </Sheet.Description>
-    </Sheet.Header>
-    <div class="p-5">
-      {#if configLoading}
-        <p class="text-muted-foreground text-sm">Loading configuration...</p>
-      {:else if !configLoaded}
-        <div class="border-destructive/30 bg-destructive/5 grid gap-3 rounded-2xl border p-4">
-          <p class="text-destructive text-xs">{configLoadError}</p>
-          <Button variant="outline" size="sm" onclick={loadConfiguration}>Retry</Button>
-        </div>
-      {:else}
-        <DiagramConfigForm
-          bind:value={projectDefaults}
-          resolved={resolvedConfig}
-          saveStatus={configAutosave.status}
-          saveError={configAutosave.error}
-          onretry={configAutosave.retry}
-          showPreview
-        />
+  <Sheet.Root bind:open={configOpen}>
+    <Sheet.Content class="overflow-y-auto sm:max-w-xl">
+      <Sheet.Header class="border-b p-5 pr-14">
+        <Sheet.Title>Project diagram defaults</Sheet.Title>
+        <Sheet.Description>
+          Overrides inherited by diagrams in {projectName}.
+        </Sheet.Description>
+      </Sheet.Header>
+      <div class="p-5">
+        {#if configLoading}
+          <p class="text-muted-foreground text-sm">Loading configuration...</p>
+        {:else if !configLoaded}
+          <div class="border-destructive/30 bg-destructive/5 grid gap-3 rounded-2xl border p-4">
+            <p class="text-destructive text-xs">{configLoadError}</p>
+            <Button variant="outline" size="sm" onclick={loadConfiguration}>Retry</Button>
+          </div>
+        {:else}
+          <DiagramConfigForm
+            bind:value={projectDefaults}
+            resolved={resolvedConfig}
+            saveStatus={configAutosave.status}
+            saveError={configAutosave.error}
+            onretry={configAutosave.retry}
+            showPreview
+          />
+        {/if}
+      </div>
+    </Sheet.Content>
+  </Sheet.Root>
+  <div class="bg-muted/30 grid min-h-0 flex-1 place-items-center p-5">
+    <div class="max-w-md text-center">
+      <div
+        class="bg-primary/10 text-primary mx-auto grid size-12 place-items-center rounded-2xl"
+      >
+        <FolderTreeIcon class="size-5" />
+      </div>
+      <h2 class="mt-4 text-base font-semibold">Project files</h2>
+      <p class="text-muted-foreground mt-2 text-sm">
+        Manage folders and diagram files here. Open a diagram from the sidebar
+        to enter its dedicated editor.
+      </p>
+      <Button
+        class="mt-5"
+        onclick={() => project.openCreateDialog("", "file")}
+      >
+        Create diagram
+      </Button>
+      {#if project.error}
+        <p class="text-destructive mt-4 text-xs" role="alert">
+          {project.error}
+        </p>
       {/if}
     </div>
-  </Sheet.Content>
-</Sheet.Root>
-<div class="bg-muted/30 grid min-h-0 flex-1 place-items-center p-5">
-  <div class="max-w-md text-center">
-    <div
-      class="bg-primary/10 text-primary mx-auto grid size-12 place-items-center rounded-2xl"
-    >
-      <FolderTreeIcon class="size-5" />
-    </div>
-    <h2 class="mt-4 text-base font-semibold">Project files</h2>
-    <p class="text-muted-foreground mt-2 text-sm">
-      Manage folders and diagram files here. Open a diagram from the sidebar
-      to enter its dedicated editor.
-    </p>
-    <Button
-      class="mt-5"
-      onclick={() => project.openCreateDialog("", "file")}
-    >
-      Create diagram
-    </Button>
-    {#if project.error}
-      <p class="text-destructive mt-4 text-xs" role="alert">
-        {project.error}
-      </p>
-    {/if}
   </div>
-</div>
+{/if}

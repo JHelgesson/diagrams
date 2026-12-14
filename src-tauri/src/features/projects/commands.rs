@@ -1,7 +1,8 @@
 use super::{
     error::ProjectError,
     model::{
-        CreateEntryRequest, EntryKind, Project, ProjectDiagramConfig, RenameEntryRequest, TreeNode,
+        ContextSelection, CreateEntryRequest, EntryKind, Project, ProjectDiagramConfig,
+        RenameEntryRequest, TreeNode,
     },
     service::ProjectService,
     versions::{DiagramVersion, VersionHistory, VersionReason},
@@ -133,4 +134,44 @@ pub fn move_entry_to_trash(
     kind: EntryKind,
 ) -> Result<(), ProjectError> {
     service(&app)?.move_entry_to_trash(&project, &path, kind)
+}
+
+#[tauri::command]
+pub fn read_context_file(
+    app: AppHandle,
+    project: String,
+    path: String,
+) -> Result<String, ProjectError> {
+    service(&app)?.read_context(&project, &path)
+}
+
+#[tauri::command]
+pub fn write_context_file(
+    app: AppHandle,
+    project: String,
+    path: String,
+    expected: String,
+    content: String,
+) -> Result<(), ProjectError> {
+    service(&app)?.write_context(&project, &path, &expected, &content)
+}
+
+#[tauri::command]
+pub fn create_context_file(
+    app: AppHandle,
+    project: String,
+    folder: String,
+    name: String,
+) -> Result<TreeNode, ProjectError> {
+    service(&app)?.create_context(&project, &folder, &name)
+}
+
+#[tauri::command]
+pub fn save_context_selection(
+    app: AppHandle,
+    project: String,
+    folder: String,
+    selection: ContextSelection,
+) -> Result<(), ProjectError> {
+    service(&app)?.save_context_selection(&project, &folder, selection)
 }

@@ -1,3 +1,4 @@
+import type { ContextSelection } from "@/api/projects";
 import type { MermaidConfig } from "mermaid";
 import type { PngOptions } from "@/api/projects";
 
@@ -50,6 +51,7 @@ export interface ProjectDiagramConfig {
   version: 1;
   defaults: DiagramConfigOverrides;
   diagrams: Record<string, DiagramConfigOverrides>;
+  context?: Record<string, ContextSelection>;
 }
 
 export type DiagramConfigField =

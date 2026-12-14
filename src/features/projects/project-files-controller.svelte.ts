@@ -3,6 +3,7 @@ import { resolve } from "$app/paths";
 import {
   errorMessage,
   projectsApi,
+  type ContextSelection,
   type EntryKind,
   type Project,
   type TreeNode,
@@ -14,6 +15,7 @@ import {
 import { aiGenerationEnabled, settingsApi } from "@/api/settings";
 import { toast } from "svelte-sonner";
 import type { QuickAddResult } from "@/api/shell";
+import { isMarkdownFile } from "@/features/context/context-scope";
 import { createDiagram } from "./diagram-creation";
 import { EntryDialogState } from "./entry-dialog-state.svelte";
 
@@ -31,9 +33,19 @@ export class ProjectFilesController {
   moveToTrashDialogOpen = $state(false);
   moveToTrashTarget = $state<TreeNode | null>(null);
   movingToTrash = $state(false);
+  contextRules = $state<Record<string, ContextSelection>>({});
+  contextLoadError = $state("");
+  contextEditor = $state<string>();
+  contextFolder = $state<string>();
+  contextCreateFolder = $state<string>();
 
   readonly dialog = new EntryDialogState();
   private flushActiveDiagram: () => Promise<boolean> = async () => true;
+  private contextSession?: {
+    flush: () => Promise<boolean>;
+    dirty: () => boolean;
+    synchronize: (content: string) => void;
+  };
 
   constructor(readonly projectName: string) {}
 
@@ -67,8 +79,44 @@ export class ProjectFilesController {
     };
   };
 
+  registerContextEditor = (
+    flush: () => Promise<boolean>,
+    dirty: () => boolean,
+    synchronize: (content: string) => void,
+  ) => {
+    const session = { flush, dirty, synchronize };
+    this.contextSession = session;
+    return () => {
+      if (this.contextSession === session) this.contextSession = undefined;
+    };
+  };
+
+  contextHasChanges = () => this.contextSession?.dirty() ?? false;
+  flushContext = () => this.contextSession?.flush() ?? Promise.resolve(true);
+
+  openContextFile = async (path: string) => {
+    if (path === this.contextEditor || !(await this.flushContext())) return;
+    this.contextEditor = path;
+  };
+
+  closeContextFile = async () => {
+    if (!(await this.flushContext())) return false;
+    this.contextEditor = undefined;
+    return true;
+  };
+
+  discardContextFile = () => {
+    this.contextEditor = undefined;
+  };
+
+  private flushWorkspace = async () => {
+    const [contextSaved, diagramSaved] = await Promise.all([this.flushContext(), this.flushActiveDiagram()]);
+    return contextSaved && diagramSaved;
+  };
+
   prepareQuickAddNavigation = async (result: QuickAddResult) => {
-    if (!(await this.flushActiveDiagram())) return false;
+    if (!(await this.flushWorkspace())) return false;
+    this.contextEditor = undefined;
     if (result.project === this.projectName) await this.refreshTree();
     return true;
   };
@@ -78,12 +126,48 @@ export class ProjectFilesController {
     this.error = "";
 
     try {
-      this.tree = await projectsApi.listTree(this.projectName);
+      const [tree] = await Promise.all([
+        projectsApi.listTree(this.projectName),
+        this.refreshContext(),
+      ]);
+      this.tree = tree;
     } catch (cause) {
       this.error = errorMessage(cause);
     } finally {
       this.loading = false;
     }
+  };
+
+  refreshContext = async () => {
+    try {
+      this.contextRules = (await projectsApi.getDiagramConfig(this.projectName)).context ?? {};
+      this.contextLoadError = "";
+    } catch (cause) {
+      this.contextRules = {};
+      this.contextLoadError = errorMessage(cause);
+    }
+  };
+
+  applyContextChange = async (path: string, expected: string, content: string) => {
+    if (this.contextEditor === path && !(await this.flushContext())) {
+      throw new Error("Save or close the open Markdown file before applying a proposal.");
+    }
+    await projectsApi.writeContext(this.projectName, path, expected, content);
+    if (this.contextEditor === path) this.contextSession?.synchronize(content);
+  };
+
+  saveContextSelection = async (folder: string, selection: ContextSelection) => {
+    const saved = { allMarkdown: selection.allMarkdown, files: [...selection.files] };
+    await projectsApi.saveContextSelection(this.projectName, folder, saved);
+    this.contextRules = { ...this.contextRules, [folder]: saved };
+  };
+
+  createContextFile = async (folder: string, name: string) => {
+    if (!(await this.flushContext())) throw new Error("Save or close the current Markdown file before creating a new one.");
+    const file = await projectsApi.createContext(this.projectName, folder, name);
+    this.contextCreateFolder = undefined;
+    this.contextEditor = file.path;
+    await this.refreshTree();
   };
 
   refreshProjects = async () => {
@@ -108,7 +192,7 @@ export class ProjectFilesController {
     this.projectDialogError = "";
 
     try {
-      if (!(await this.flushActiveDiagram())) return;
+      if (!(await this.flushWorkspace())) return;
       const project = await projectsApi.createProject(name);
       this.projectDialogOpen = false;
       await goto(resolve("/projects/[project]", { project: project.name }));
@@ -120,13 +204,18 @@ export class ProjectFilesController {
   };
 
   openProject = async (name: string) => {
-    if (name === this.projectName || !(await this.flushActiveDiagram())) return;
+    if (name === this.projectName || !(await this.flushWorkspace())) return;
     await goto(resolve("/projects/[project]", { project: name }));
   };
 
-  openDiagram = async (node: TreeNode) => {
+  openFile = async (node: TreeNode) => {
     if (node.kind !== "file") return;
-    await goto(diagramHref(this.projectName, node.path));
+    if (isMarkdownFile(node.name)) {
+      await this.openContextFile(node.path);
+      return;
+    }
+    if (!(await this.closeContextFile())) return;
+    if (this.activePath !== node.path) await goto(diagramHref(this.projectName, node.path));
   };
 
   openCreateDialog = (parentPath: string, kind: EntryKind) => {
@@ -140,11 +229,10 @@ export class ProjectFilesController {
   submitEntry = async (rawName: string, description = "", initialSource?: string) => {
     this.dialog.busy = true;
     this.dialog.error = "";
-    const name =
-      this.dialog.kind === "file" &&
-      !rawName.toLowerCase().endsWith(defaultDiagramExtension)
-        ? `${rawName}${defaultDiagramExtension}`
-        : rawName;
+    const markdown = this.dialog.target && isMarkdownFile(this.dialog.target.name);
+    const extension = markdown ? ".md" : defaultDiagramExtension;
+    const hasExtension = markdown ? isMarkdownFile(rawName) : rawName.toLowerCase().endsWith(extension);
+    const name = this.dialog.kind === "file" && !hasExtension ? rawName + extension : rawName;
 
     try {
       if (this.dialog.mode === "create") {
@@ -181,7 +269,7 @@ export class ProjectFilesController {
         await this.refreshTree();
 
         if (created.kind === "file") {
-          await this.openDiagram(created);
+          await this.openFile(created);
           if (generationWarning) {
             toast.warning("Could not finish generating diagram", {
               description: generationWarning,
@@ -189,35 +277,26 @@ export class ProjectFilesController {
           }
         }
       } else if (this.dialog.target) {
-        const oldPath = this.dialog.target.path;
-        const renamesActiveDiagram =
-          this.activePath === oldPath ||
-          (this.dialog.target.kind === "folder" &&
-            this.activePath?.startsWith(`${oldPath}/`));
-        if (renamesActiveDiagram && !(await this.flushActiveDiagram())) return;
-
-        const newPath = await projectsApi.renameEntry(
-          this.projectName,
-          oldPath,
-          name,
-          this.dialog.target.kind,
-        );
-        const nextPath =
-          this.activePath === oldPath
-            ? newPath
-            : this.dialog.target.kind === "folder" &&
-                this.activePath?.startsWith(`${oldPath}/`)
-              ? `${newPath}${this.activePath.slice(oldPath.length)}`
-              : this.activePath;
-
-        this.dialog.open = false;
-        await this.refreshTree();
-
-        if (nextPath !== this.activePath && nextPath) {
-          await goto(diagramHref(this.projectName, nextPath), {
-            replaceState: true,
-          });
+        const { path: oldPath, kind } = this.dialog.target;
+        const diagram = this.activePath;
+        const context = this.contextEditor;
+        const affectsDiagram = this.containsPath(oldPath, kind, diagram);
+        const affectsContext = this.containsPath(oldPath, kind, context);
+        if (affectsDiagram && !(await this.flushActiveDiagram())) return;
+        if ((affectsContext || affectsDiagram) && !(await this.flushContext())) {
+          this.dialog.error = "Save or close the current Markdown file before renaming it.";
+          return;
         }
+
+        const newPath = await projectsApi.renameEntry(this.projectName, oldPath, name, kind);
+        this.dialog.open = false;
+
+        if (affectsContext && context) this.contextEditor = undefined;
+        if (affectsDiagram && diagram) {
+          await goto(diagramHref(this.projectName, newPath + diagram.slice(oldPath.length)), { replaceState: true });
+        }
+        if (affectsContext && context) this.contextEditor = newPath + context.slice(oldPath.length);
+        await this.refreshTree();
       }
     } catch (cause) {
       this.dialog.error = errorMessage(cause);
@@ -239,15 +318,18 @@ export class ProjectFilesController {
     this.movingToTrash = true;
     this.error = "";
     try {
-      const movedActiveDiagram =
-        this.activePath === node.path ||
-        (node.kind === "folder" &&
-          this.activePath?.startsWith(`${node.path}/`));
+      const movedActiveDiagram = this.containsPath(node.path, node.kind, this.activePath);
+      const movedContext = this.containsPath(node.path, node.kind, this.contextEditor);
       if (movedActiveDiagram && !(await this.flushActiveDiagram())) return;
+      if ((movedContext || movedActiveDiagram) && !(await this.flushContext())) {
+        toast.error("Save or close the current Markdown file before moving it to trash.");
+        return;
+      }
 
       await projectsApi.moveEntryToTrash(this.projectName, node.path, node.kind);
       this.moveToTrashDialogOpen = false;
       this.moveToTrashTarget = null;
+      if (movedContext) this.contextEditor = undefined;
       await this.refreshTree();
 
       if (movedActiveDiagram) {
@@ -263,7 +345,15 @@ export class ProjectFilesController {
     }
   };
 
+  private containsPath(path: string, kind: EntryKind, selected?: string | null) {
+    return selected === path || (kind === "folder" && Boolean(selected?.startsWith(path + "/")));
+  }
+
   switchProject = async () => {
-    await goto(resolve("/"));
+    if (await this.flushWorkspace()) await goto(resolve("/"));
+  };
+
+  openSettings = async () => {
+    if (await this.flushWorkspace()) await goto(resolve("/settings"));
   };
 }

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { beforeNavigate } from "$app/navigation";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import * as Sidebar from "$lib/components/ui/sidebar";
+  import ContextDialogs from "@/features/context/context-dialogs.svelte";
   import EntryDialog from "./components/entry-dialog.svelte";
   import MoveEntryToTrashDialog from "./components/move-entry-to-trash-dialog.svelte";
   import ProjectDialog from "./components/project-dialog.svelte";
@@ -32,6 +34,12 @@
     return registerQuickAddNavigation(project.prepareQuickAddNavigation);
   });
 
+  beforeNavigate(({ willUnload, cancel }) => {
+    if (!project.contextHasChanges()) return;
+    cancel();
+    if (!willUnload) void project.flushContext();
+  });
+
   $effect(() => {
     project.setActivePath(activePath);
   });
@@ -41,11 +49,13 @@
   <ProjectSidebar
     {projectName}
     tree={project.tree}
-    activePath={project.activePath}
+    activePath={project.contextEditor ?? project.activePath}
     loading={project.loading}
     projects={project.projects}
     loadingProjects={project.loadingProjects}
-    onselect={project.openDiagram}
+    onselect={project.openFile}
+    oncontext={(folder) => (project.contextFolder = folder)}
+    onnewcontext={(folder) => (project.contextCreateFolder = folder)}
     oncreate={project.openCreateDialog}
     onrename={project.openRenameDialog}
     onmovetotrash={project.openMoveToTrashDialog}
@@ -53,6 +63,7 @@
     onrefreshprojects={project.refreshProjects}
     onopenproject={project.openProject}
     onnewproject={project.openProjectDialog}
+    onsettings={project.openSettings}
   />
   <Sidebar.Inset class="h-full min-h-0 max-h-svh overflow-hidden">
     {@render children()}
@@ -86,3 +97,5 @@
   error={project.projectDialogError}
   onsubmit={project.createProject}
 />
+
+<ContextDialogs />

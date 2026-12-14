@@ -6,6 +6,7 @@
   import { Pane, PaneGroup } from "$lib/components/ui/resizable";
   import * as Sheet from "$lib/components/ui/sheet";
   import { toast } from "svelte-sonner";
+  import ContextEditor from "@/features/context/context-editor.svelte";
   import DiagramEditor from "./components/diagram-editor.svelte";
   import DiagramChat from "./components/diagram-chat.svelte";
   import WorkspaceFind from "./components/workspace-find.svelte";
@@ -16,7 +17,7 @@
   import { DiagramDocument } from "./diagram-document.svelte";
   import { getDiagramDefinition } from "./diagram-types";
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
-  import { errorMessage, exportApi, projectsApi, type VersionReason } from "@/api/projects";
+  import { errorMessage, exportApi, projectsApi, type SaveStatus, type VersionReason } from "@/api/projects";
   import { aiGenerationEnabled, settingsApi } from "@/api/settings";
   import DiagramConfigForm from "./components/diagram-config-form.svelte";
   import { ConfigAutosave } from "./config-autosave.svelte";
@@ -58,6 +59,10 @@
   );
   let pngOptions = $derived(toPngOptions(resolvedConfig));
   const project = getProjectFilesContext();
+  let markdownPath = $derived(project.contextEditor);
+  let markdownEditor = $state<ReturnType<typeof ContextEditor>>();
+  let markdownSource = $state("");
+  let markdownStatus = $state<SaveStatus>("idle");
   // The route keys this component by project and path, so the document is
   // recreated whenever a different diagram is opened.
   // svelte-ignore state_referenced_locally
@@ -172,25 +177,27 @@
 <svelte:window onkeydown={handleFindShortcut} />
 
 <DiagramHeader
-  {diagramPath}
-  saveStatus={document.saveStatus}
+  filePath={markdownPath ?? diagramPath}
+  saveStatus={markdownPath ? markdownStatus : document.saveStatus}
+  onCloseFile={markdownPath ? project.closeContextFile : undefined}
+  closeLabel="Back to diagram"
   canExport={!document.isRendering &&
     !document.renderError &&
     Boolean(document.renderedSvg)}
   {copying}
-  onExport={() => (exportOpen = true)}
+  onExport={markdownPath ? undefined : () => (exportOpen = true)}
   onCopy={copyImage}
-  onConfigure={() => (configOpen = true)}
-  onHistory={openHistory}
-  onReview={canChat ? reviewProposal : undefined}
+  onConfigure={markdownPath ? undefined : () => (configOpen = true)}
+  onHistory={markdownPath ? undefined : openHistory}
+  onReview={!markdownPath && canChat ? reviewProposal : undefined}
   onFind={() => (findOpen = true)}
   {chatOpen}
   onChat={canChat ? () => (chatOpen = !chatOpen) : undefined}
 />
 
-<WorkspaceFind bind:open={findOpen} tree={project.tree} source={document.source}
-  index={flowchartIndex?.source === document.source ? flowchartIndex.index : undefined}
-  actions={[
+<WorkspaceFind bind:open={findOpen} tree={project.tree} source={markdownPath ? markdownSource : document.source}
+  index={!markdownPath && flowchartIndex?.source === document.source ? flowchartIndex.index : undefined}
+  actions={markdownPath ? [{ label: "Back to diagram", run: project.closeContextFile }] : [
     { label: "Diagram appearance", run: () => (configOpen = true) },
     ...(openHistory ? [{ label: "Version history", run: openHistory }] : []),
     ...(canChat ? [
@@ -198,9 +205,12 @@
       { label: "Review latest AI proposal", run: reviewProposal },
     ] : []),
   ]}
-  onFile={project.openDiagram}
+  onFile={project.openFile}
   onNode={(id) => diagramEditor?.revealNode(id)}
-  onCode={(range, source) => diagramEditor?.revealCode(range, source)} />
+  onCode={(range, source) => {
+    if (markdownPath) markdownEditor?.revealCode(range, source);
+    else void diagramEditor?.revealCode(range, source);
+  }} />
 
 <DiagramVersions bind:open={versionsOpen} project={projectName} path={diagramPath} source={document.source}
   config={resolvedConfig} onRestore={(expected, replacement) => replaceWithCheckpoint(expected, replacement, "beforeRestore")} />
@@ -242,7 +252,7 @@
 </Sheet.Root>
 
 <div class="bg-muted/30 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-  {#if error}
+  {#if error && !markdownPath}
     <div
       class="border-destructive/30 bg-destructive/5 text-destructive m-2 flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs"
       role="alert"
@@ -256,15 +266,24 @@
     </div>
   {/if}
 
-  {#if definition && document.loadedPath === diagramPath}
+  {#if markdownPath || (definition && document.loadedPath === diagramPath)}
     <PaneGroup
       direction={stackedChat.current ? "vertical" : "horizontal"}
       keyboardResizeBy={4}
       class="min-h-0 min-w-0 flex-1"
     >
       <Pane order={1} minSize={30} class="flex min-h-0 min-w-0">
-        <DiagramEditor bind:this={diagramEditor} bind:flowchartIndex type={definition.type} {document}
-          config={resolvedConfig} onAskNode={canChat ? askAboutNode : undefined} />
+        {#if definition && document.loadedPath === diagramPath}
+          <div class={markdownPath ? "hidden" : "flex min-h-0 min-w-0 flex-1"}>
+            <DiagramEditor bind:this={diagramEditor} bind:flowchartIndex type={definition.type} {document}
+              config={resolvedConfig} onAskNode={canChat ? askAboutNode : undefined} />
+          </div>
+        {/if}
+        {#if markdownPath}
+          {#key markdownPath}
+            <ContextEditor path={markdownPath} bind:this={markdownEditor} bind:source={markdownSource} bind:saveStatus={markdownStatus} />
+          {/key}
+        {/if}
       </Pane>
       <DiagramChat bind:this={chat} open={chatOpen} stacked={stackedChat.current} {projectName} {diagramPath}
         source={document.source} config={resolvedConfig} onClose={() => (chatOpen = false)}

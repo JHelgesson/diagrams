@@ -77,6 +77,23 @@ pub fn write_text_file(path: &Path, content: &str) -> io::Result<()> {
     fs::write(path, content)
 }
 
+pub fn replace_text_file(path: &Path, content: &str) -> io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".kumi-")
+        .tempfile_in(parent)?;
+    if path.exists() {
+        temporary
+            .as_file()
+            .set_permissions(fs::metadata(path)?.permissions())?;
+    }
+    temporary.write_all(content.as_bytes())?;
+    temporary
+        .persist(path)
+        .map(drop)
+        .map_err(|error| error.error)
+}
+
 pub fn rename(source: &Path, destination: &Path) -> io::Result<()> {
     fs::rename(source, destination)
 }

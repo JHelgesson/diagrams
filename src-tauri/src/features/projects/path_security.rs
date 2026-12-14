@@ -18,9 +18,9 @@ pub fn validate_name(name: &str, kind: EntryKind) -> Result<(), ProjectError> {
             "Names cannot contain control characters.",
         ));
     }
-    if kind == EntryKind::File && !name.to_ascii_lowercase().ends_with(".mmd") {
+    if kind == EntryKind::File && !is_project_file(Path::new(name)) {
         return Err(ProjectError::invalid_name(
-            "Diagram filenames must end with .mmd.",
+            "Project filenames must end with .mmd, .md or .markdown.",
         ));
     }
     Ok(())
@@ -83,6 +83,18 @@ pub fn is_diagram_path(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("mmd"))
+}
+
+pub fn is_markdown_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
+        })
+}
+
+pub fn is_project_file(path: &Path) -> bool {
+    is_diagram_path(path) || is_markdown_path(path)
 }
 
 pub fn relative_path(root: &Path, path: &Path) -> Result<String, ProjectError> {

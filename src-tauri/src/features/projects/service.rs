@@ -1,26 +1,34 @@
 use super::{
     error::ProjectError,
     model::{
-        compare_names, compare_nodes, CreateEntryRequest, EntryKind, Project, ProjectDiagramConfig,
-        RenameEntryRequest, TreeNode,
+        compare_names, compare_nodes, ContextDocument, ContextSelection, CreateEntryRequest,
+        EntryKind, Project, ProjectDiagramConfig, RenameEntryRequest, TreeNode,
     },
     path_security::{
-        ensure_parent_contained, is_diagram_path, reject_symlink_components, relative_path,
-        validate_diagram_path, validate_name, validate_relative_path,
+        ensure_parent_contained, is_diagram_path, is_markdown_path, is_project_file,
+        reject_symlink_components, relative_path, validate_diagram_path, validate_name,
+        validate_relative_path,
     },
 };
 use crate::features::settings::model::DiagramConfigOverrides;
 use crate::utils::filesystem::{
     canonicalize, create_directory, create_directory_all, create_file, entry_type, move_to_trash,
-    path_exists, read_directory, read_text_file, remove_directory_all, rename, write_text_file,
-    EntryType,
+    path_exists, read_directory, read_text_file, remove_directory_all, rename, replace_text_file,
+    write_text_file, EntryType,
 };
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 const PROJECT_CONFIG_FILE: &str = ".kumi-diagrams.json";
+static PROJECT_WRITE: Mutex<()> = Mutex::new(());
+
+fn lock_project_write() -> Result<MutexGuard<'static, ()>, ProjectError> {
+    PROJECT_WRITE
+        .lock()
+        .map_err(|error| ProjectError::io("lock project for writing", error))
+}
 
 const STARTER_DIAGRAM: &str = r#"flowchart LR
   A[Client] --> B[API Gateway]
@@ -132,6 +140,154 @@ impl ProjectService {
         Ok(file)
     }
 
+    pub fn read_context(&self, project: &str, path: &str) -> Result<String, ProjectError> {
+        let project_root = self.project_root(project)?;
+        let file = self.context_file(&project_root, path)?;
+        read_text_file(&file).map_err(|error| ProjectError::io("read context file", error))
+    }
+
+    pub fn write_context(
+        &self,
+        project: &str,
+        path: &str,
+        expected: &str,
+        content: &str,
+    ) -> Result<(), ProjectError> {
+        let _lock = lock_project_write()?;
+        let root = self.project_root(project)?;
+        let file = self.context_file(&root, path)?;
+        let saved =
+            read_text_file(&file).map_err(|error| ProjectError::io("read context file", error))?;
+        if saved == content {
+            return Ok(());
+        }
+        if saved != expected {
+            return Err(ProjectError::new("contextChanged", "This context file has changed on disk. Review the current file before overwriting it."));
+        }
+        replace_text_file(&file, content)
+            .map_err(|error| ProjectError::io("save context file", error))
+    }
+
+    pub(crate) fn context_documents(
+        &self,
+        project: &str,
+        diagram_path: &str,
+        paths: Vec<String>,
+    ) -> Result<Vec<ContextDocument>, ProjectError> {
+        let root = self.project_root(project)?;
+        let diagram = self.diagram_file(project, diagram_path)?;
+        let folder = diagram
+            .parent()
+            .ok_or_else(|| ProjectError::invalid_path("The diagram folder is unavailable."))?;
+        let mut documents = Vec::new();
+        for path in paths {
+            let file = self.context_file(&root, &path)?;
+            if !file
+                .parent()
+                .is_some_and(|parent| folder.starts_with(parent))
+            {
+                return Err(ProjectError::invalid_path(
+                    "Context files must belong to the diagram folder or one of its parent folders.",
+                ));
+            }
+            let path = relative_path(&root, &file)?;
+            if documents
+                .iter()
+                .any(|entry: &ContextDocument| entry.path == path)
+            {
+                continue;
+            }
+            documents.push(ContextDocument {
+                path,
+                source: read_text_file(&file)
+                    .map_err(|error| ProjectError::io("read context file", error))?,
+            });
+        }
+        Ok(documents)
+    }
+
+    pub fn create_context(
+        &self,
+        project: &str,
+        folder: &str,
+        name: &str,
+    ) -> Result<TreeNode, ProjectError> {
+        if !is_markdown_path(Path::new(name)) {
+            return Err(ProjectError::invalid_name(
+                "Context filenames must end with .md or .markdown.",
+            ));
+        }
+        let _lock = lock_project_write()?;
+        let root = self.project_root(project)?;
+        let mut config = self.read_diagram_config(&root)?;
+        let entry = self.create_entry(
+            project,
+            CreateEntryRequest {
+                parent_path: folder.to_owned(),
+                name: name.to_owned(),
+                kind: EntryKind::File,
+                content: None,
+            },
+        )?;
+        let selection = config.context.entry(folder.to_owned()).or_default();
+        if !selection.all_markdown && !selection.files.iter().any(|file| file == name) {
+            selection.files.push(name.to_owned());
+            if let Err(error) = self.write_diagram_config(&root, &config) {
+                let _ = std::fs::remove_file(root.join(&entry.path));
+                return Err(error);
+            }
+        }
+        Ok(entry)
+    }
+
+    pub fn save_context_selection(
+        &self,
+        project: &str,
+        folder: &str,
+        mut selection: ContextSelection,
+    ) -> Result<(), ProjectError> {
+        let _lock = lock_project_write()?;
+        let root = self.project_root(project)?;
+        let folder = if folder.is_empty() {
+            String::new()
+        } else {
+            relative_path(
+                &root,
+                &self.existing_entry(&root, folder, EntryKind::Folder)?,
+            )?
+        };
+        for name in &selection.files {
+            Self::validate_context_name(name)?;
+        }
+        selection.files.sort();
+        selection.files.dedup();
+        let mut config = self.read_diagram_config(&root)?;
+        if selection == ContextSelection::default() {
+            config.context.remove(&folder);
+        } else {
+            config.context.insert(folder, selection);
+        }
+        self.write_diagram_config(&root, &config)
+    }
+
+    fn validate_context_name(name: &str) -> Result<(), ProjectError> {
+        validate_name(name, EntryKind::File)?;
+        if !is_markdown_path(Path::new(name)) {
+            return Err(ProjectError::invalid_name("Select a Markdown filename."));
+        }
+        Ok(())
+    }
+
+    fn context_file(&self, root: &Path, path: &str) -> Result<PathBuf, ProjectError> {
+        let file = self.existing_entry(root, path, EntryKind::File)?;
+        if !is_markdown_path(&file) {
+            return Err(ProjectError::invalid_path(
+                "Only Markdown files can be opened as context.",
+            ));
+        }
+        Ok(file)
+    }
+
     pub fn get_diagram_config(&self, project: &str) -> Result<ProjectDiagramConfig, ProjectError> {
         let project_root = self.project_root(project)?;
         self.read_diagram_config(&project_root)
@@ -142,6 +298,7 @@ impl ProjectService {
         project: &str,
         defaults: DiagramConfigOverrides,
     ) -> Result<ProjectDiagramConfig, ProjectError> {
+        let _lock = lock_project_write()?;
         defaults.validate().map_err(ProjectError::invalid_config)?;
         let project_root = self.project_root(project)?;
         let mut config = self.read_diagram_config(&project_root)?;
@@ -156,6 +313,7 @@ impl ProjectService {
         path: &str,
         overrides: DiagramConfigOverrides,
     ) -> Result<ProjectDiagramConfig, ProjectError> {
+        let _lock = lock_project_write()?;
         overrides.validate().map_err(ProjectError::invalid_config)?;
         let project_root = self.project_root(project)?;
         let file = self.existing_entry(&project_root, path, EntryKind::File)?;
@@ -212,9 +370,17 @@ impl ProjectService {
         project: &str,
         request: RenameEntryRequest,
     ) -> Result<String, ProjectError> {
+        let _lock = lock_project_write()?;
         validate_name(&request.new_name, request.kind)?;
         let project_root = self.project_root(project)?;
         let source = self.existing_entry(&project_root, &request.path, request.kind)?;
+        if request.kind == EntryKind::File
+            && is_diagram_path(&source) != is_diagram_path(Path::new(&request.new_name))
+        {
+            return Err(ProjectError::invalid_name(
+                "Keep the file's diagram or Markdown extension when renaming it.",
+            ));
+        }
         let mut config = self.read_diagram_config(&project_root)?;
         let parent = source
             .parent()
@@ -241,12 +407,19 @@ impl ProjectService {
             }
         })?;
         let destination_relative = relative_path(&project_root, &destination)?;
-        if Self::remap_diagram_configs(
+        let changed = Self::remap_diagram_configs(
             &mut config,
             &request.path,
             &destination_relative,
             request.kind,
-        ) {
+        );
+        let context_changed = Self::remap_context(
+            &mut config,
+            &request.path,
+            Some(&destination_relative),
+            request.kind,
+        );
+        if changed || context_changed {
             self.write_diagram_config(&project_root, &config)?;
         }
         Ok(destination_relative)
@@ -259,18 +432,25 @@ impl ProjectService {
         kind: EntryKind,
     ) -> Result<(), ProjectError> {
         let project_root = self.project_root(project)?;
+        let _lock = lock_project_write()?;
         let entry = self.existing_entry(&project_root, path, kind)?;
         let mut config = self.read_diagram_config(&project_root)?;
         match kind {
             EntryKind::File => {
-                validate_diagram_path(&entry)?;
+                if !is_project_file(&entry) {
+                    return Err(ProjectError::invalid_path(
+                        "Only diagram and Markdown files can be moved to trash.",
+                    ));
+                }
                 (self.move_entry_to_trash)(&entry)
                     .map_err(|error| ProjectError::io("move file to trash", error))
             }
             EntryKind::Folder => (self.move_entry_to_trash)(&entry)
                 .map_err(|error| ProjectError::io("move folder to trash", error)),
         }?;
-        if Self::remove_diagram_configs(&mut config, path, kind) {
+        let changed = Self::remove_diagram_configs(&mut config, path, kind);
+        let context_changed = Self::remap_context(&mut config, path, None, kind);
+        if changed || context_changed {
             self.write_diagram_config(&project_root, &config)?;
         }
         Ok(())
@@ -353,7 +533,7 @@ impl ProjectService {
                     kind: EntryKind::Folder,
                     children: self.read_tree(project_root, &entry.path)?,
                 });
-            } else if entry.entry_type == EntryType::File && is_diagram_path(&entry.path) {
+            } else if entry.entry_type == EntryType::File && is_project_file(&entry.path) {
                 nodes.push(TreeNode {
                     name: entry.name,
                     path: relative_path(project_root, &entry.path)?,
@@ -394,6 +574,14 @@ impl ProjectService {
             validate_diagram_path(&path_buf)?;
             overrides.validate().map_err(ProjectError::invalid_config)?;
         }
+        for (folder, selection) in &config.context {
+            if !folder.is_empty() {
+                validate_relative_path(folder)?;
+            }
+            for name in &selection.files {
+                Self::validate_context_name(name)?;
+            }
+        }
         Ok(config)
     }
 
@@ -404,7 +592,7 @@ impl ProjectService {
     ) -> Result<(), ProjectError> {
         let content = serde_json::to_string_pretty(config)
             .map_err(|error| ProjectError::io("serialize project config", error))?;
-        write_text_file(
+        replace_text_file(
             &project_root.join(PROJECT_CONFIG_FILE),
             &format!("{content}\n"),
         )
@@ -440,6 +628,47 @@ impl ProjectService {
             }
         }
         !updates.is_empty()
+    }
+
+    fn remap_context(
+        config: &mut ProjectDiagramConfig,
+        old: &str,
+        new: Option<&str>,
+        kind: EntryKind,
+    ) -> bool {
+        if kind == EntryKind::File {
+            let (folder, name) = old.rsplit_once('/').unwrap_or(("", old));
+            let Some(selection) = config.context.get_mut(folder) else {
+                return false;
+            };
+            let Some(index) = selection.files.iter().position(|file| file == name) else {
+                return false;
+            };
+            if let Some(new) = new {
+                selection.files[index] = new.rsplit('/').next().unwrap_or(new).to_owned();
+            } else {
+                selection.files.remove(index);
+            }
+            return true;
+        }
+
+        let prefix = format!("{old}/");
+        let folders: Vec<_> = config
+            .context
+            .keys()
+            .filter(|folder| folder.as_str() == old || folder.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for folder in &folders {
+            if let Some(selection) = config.context.remove(folder) {
+                if let Some(new) = new {
+                    config
+                        .context
+                        .insert(format!("{new}{}", &folder[old.len()..]), selection);
+                }
+            }
+        }
+        !folders.is_empty()
     }
 
     fn remove_diagram_configs(

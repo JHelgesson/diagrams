@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ArrowLeftIcon from "@lucide/svelte/icons/arrow-left";
   import SearchIcon from "@lucide/svelte/icons/search";
   import GitCompareArrowsIcon from "@lucide/svelte/icons/git-compare-arrows";
   import SparklesIcon from "@lucide/svelte/icons/sparkles";
@@ -18,7 +19,7 @@
   import type { SaveStatus } from "@/api/projects";
 
   let {
-    diagramPath,
+    filePath,
     saveStatus = "idle",
     canExport = false,
     copying = false,
@@ -28,10 +29,12 @@
     onHistory,
     onReview,
     onFind,
+    onCloseFile,
+    closeLabel = "Close Markdown editor",
     chatOpen = false,
     onChat,
   }: {
-    diagramPath: string;
+    filePath: string;
     saveStatus?: SaveStatus;
     canExport?: boolean;
     copying?: boolean;
@@ -40,7 +43,9 @@
     onConfigure?: () => void;
     onHistory?: () => void;
     onReview?: () => void;
-    onFind: () => void;
+    onFind?: () => void;
+    onCloseFile?: () => void;
+    closeLabel?: string;
     chatOpen?: boolean;
     onChat?: () => void;
   } = $props();
@@ -49,7 +54,7 @@
 <header class="@container flex h-11 shrink-0 items-center justify-between gap-2 border-b px-2">
   <div class="flex min-w-0 items-center gap-2">
     <Sidebar.Trigger title="Project files" aria-label="Project files" class="rounded-md" />
-    <h1 class="min-w-0 truncate font-mono text-xs font-semibold" title={diagramPath}>{diagramPath.split("/").at(-1)}</h1>
+    <h1 class="min-w-0 truncate font-mono text-xs font-semibold" title={filePath}>{filePath.split("/").at(-1)}</h1>
     <span class="text-muted-foreground flex shrink-0 items-center gap-1 text-[0.7rem]" role="status">
       {#if saveStatus === "saving"}
         <Spinner class="size-3" aria-hidden="true" /> Saving…
@@ -64,12 +69,14 @@
   </div>
 
   <div class="flex shrink-0 items-center gap-1">
-    <div class="flex items-center gap-0.5 border-r pr-1">
-      <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onFind}
-        aria-label="Find in workspace" aria-keyshortcuts="Meta+K Control+K" title="Find in workspace (⌘/Ctrl+K)">
-        <SearchIcon class="size-3.5" aria-hidden="true" />
-        <span class="hidden @2xl:inline">Find</span>
-      </Button>
+    <div class={["flex items-center gap-0.5", onExport && "border-r pr-1"]}>
+      {#if onFind}
+        <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onFind}
+          aria-label="Find in workspace" aria-keyshortcuts="Meta+K Control+K" title="Find in workspace (⌘/Ctrl+K)">
+          <SearchIcon class="size-3.5" aria-hidden="true" />
+          <span class="hidden @2xl:inline">Find</span>
+        </Button>
+      {/if}
       {#if onChat}
         <Button variant={chatOpen ? "secondary" : "ghost"} size="sm" class="rounded-md px-2" onclick={onChat}
           aria-label="Diagram chat" aria-expanded={chatOpen} title="Diagram chat">
@@ -93,35 +100,45 @@
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       {/if}
-      <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onConfigure} aria-label="Diagram appearance" title="Diagram appearance">
-        <Settings2Icon class="size-3.5" aria-hidden="true" />
-        <span class="hidden @2xl:inline">Appearance</span>
-      </Button>
+      {#if onConfigure}
+        <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onConfigure} aria-label="Diagram appearance" title="Diagram appearance">
+          <Settings2Icon class="size-3.5" aria-hidden="true" />
+          <span class="hidden @2xl:inline">Appearance</span>
+        </Button>
+      {/if}
+      {#if onCloseFile}
+        <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onCloseFile} aria-label={closeLabel} title={closeLabel}>
+          <ArrowLeftIcon class="size-3.5" aria-hidden="true" />
+          <span class="hidden @2xl:inline">{closeLabel}</span>
+        </Button>
+      {/if}
     </div>
 
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger disabled={!canExport} aria-busy={copying} aria-label="Image" title="Image"
-        class={buttonVariants({
-          variant: "outline",
-          size: "sm",
-          class: "bg-primary/8 hover:bg-primary/15 border-primary/20 dark:bg-primary/10 dark:hover:bg-primary/20 rounded-md px-2",
-        })}>
-        {#if copying}
-          <Spinner class="size-3.5" aria-hidden="true" />
-        {:else}
-          <ImageIcon class="size-3.5" aria-hidden="true" />
-        {/if}
-        <span class="hidden @lg:inline">Image</span>
-        <ChevronDownIcon class="hidden size-3.5 opacity-65 @lg:block" aria-hidden="true" />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="min-w-40 rounded-xl p-1">
-        <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport || copying} onSelect={onCopy}>
-          <ClipboardIcon aria-hidden="true" /> Copy image
-        </DropdownMenu.Item>
-        <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport} onSelect={onExport}>
-          <DownloadIcon aria-hidden="true" /> Export PNG…
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    {#if onExport}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger disabled={!canExport} aria-busy={copying} aria-label="Image" title="Image"
+          class={buttonVariants({
+            variant: "outline",
+            size: "sm",
+            class: "bg-primary/8 hover:bg-primary/15 border-primary/20 dark:bg-primary/10 dark:hover:bg-primary/20 rounded-md px-2",
+          })}>
+          {#if copying}
+            <Spinner class="size-3.5" aria-hidden="true" />
+          {:else}
+            <ImageIcon class="size-3.5" aria-hidden="true" />
+          {/if}
+          <span class="hidden @lg:inline">Image</span>
+          <ChevronDownIcon class="hidden size-3.5 opacity-65 @lg:block" aria-hidden="true" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" class="min-w-40 rounded-xl p-1">
+          <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport || copying} onSelect={onCopy}>
+            <ClipboardIcon aria-hidden="true" /> Copy image
+          </DropdownMenu.Item>
+          <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport} onSelect={onExport}>
+            <DownloadIcon aria-hidden="true" /> Export PNG…
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
   </div>
 </header>

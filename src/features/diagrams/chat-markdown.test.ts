@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { parseChatMarkdown, type ChatPart } from "./chat-markdown";
+import { parseChatMarkdown, parseContextResponse, type ChatPart } from "./chat-markdown";
 
 const markdownHtml = (parts: ChatPart[]) => parts.map((part) => part.kind === "markdown" ? part.html : "").join("");
 const reviewable = (parts: ChatPart[]) => parts.filter((part) => part.kind !== "markdown");
@@ -163,5 +163,20 @@ describe("parseChatMarkdown", () => {
 
     expect(issue).toBe("ambiguous");
     expect(reviewable(parts).map(({ kind }) => kind)).toEqual(["example", "example"]);
+  });
+});
+
+describe("parseContextResponse", () => {
+  it("extracts a complete Markdown replacement containing a diagram fence", () => {
+    const source = "# New rules\n\n```mermaid\nflowchart LR\nA --> B\n```";
+    const result = parseContextResponse("Updated.\n\n````markdown replace\n" + source + "\n````");
+
+    expect(result).toEqual({ html: "<p>Updated.</p>", replacement: source });
+  });
+
+  it("keeps ordinary Markdown examples and interrupted replacements read-only", () => {
+    for (const [info, interrupted] of [["markdown", false], ["markdown replace", true]] as const) {
+      expect(parseContextResponse(`\`\`\`${info}\n# Example\n\`\`\``, interrupted).replacement).toBeUndefined();
+    }
   });
 });

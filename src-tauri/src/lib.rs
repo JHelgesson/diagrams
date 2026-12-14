@@ -6,6 +6,10 @@ use features::{ai, export, projects::commands, settings};
 use shell::commands as shell_commands;
 use tauri::Manager;
 
+fn application_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -32,6 +36,10 @@ pub fn run() {
             commands::list_project_tree,
             commands::read_diagram,
             commands::write_diagram,
+            commands::read_context_file,
+            commands::write_context_file,
+            commands::create_context_file,
+            commands::save_context_selection,
             commands::list_diagram_versions,
             commands::save_diagram_version,
             commands::get_project_diagram_config,
@@ -55,6 +63,36 @@ pub fn run() {
             shell_commands::finish_quick_add,
             shell_commands::cancel_quick_add
         ])
-        .run(tauri::generate_context!())
+        .run(application_context())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn context_commands_are_allowed_only_in_the_main_window() {
+        let mut context = super::application_context();
+        let authority = context.runtime_authority_mut();
+        let origin = tauri::ipc::Origin::Local;
+
+        for command in [
+            "read_context_file",
+            "write_context_file",
+            "create_context_file",
+            "save_context_selection",
+        ] {
+            assert!(
+                authority
+                    .resolve_access(command, "main", "main", &origin)
+                    .is_some(),
+                "{command} must be available in the main window"
+            );
+            assert!(
+                authority
+                    .resolve_access(command, "quick-add", "quick-add", &origin)
+                    .is_none(),
+                "{command} must remain unavailable in Quick Add"
+            );
+        }
+    }
 }

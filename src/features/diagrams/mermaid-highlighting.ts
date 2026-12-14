@@ -1,6 +1,7 @@
 import { createHighlighterCoreSync } from "@shikijs/core";
 import { createJavaScriptRegexEngine } from "@shikijs/engine-javascript";
 import mermaidGrammars from "@shikijs/langs/mermaid";
+import markdownGrammars from "@shikijs/langs/markdown";
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
@@ -34,11 +35,13 @@ const foreground = "var(--foreground)";
 const theme = "mermaid-source";
 const highlighter = createHighlighterCoreSync({
   engine: createJavaScriptRegexEngine(),
-  langs: [mermaid],
+  langs: [mermaid, ...markdownGrammars.map((grammar) => ({ ...grammar, embeddedLangs: [] }))],
   themes: [{
     name: theme,
     fg: foreground,
     settings: [
+      { scope: ["markup.heading", "markup.bold", "markup.italic", "punctuation.definition.list"], settings: { foreground: "var(--mermaid-keyword)" } },
+      { scope: ["markup.inline.raw", "markup.fenced_code", "markup.underline.link"], settings: { foreground: "var(--mermaid-string)" } },
       { scope: "comment", settings: { foreground: "var(--mermaid-comment)" } },
       { scope: ["keyword", "storage.type"], settings: { foreground: "var(--mermaid-keyword)" } },
       { scope: "string", settings: { foreground: "var(--mermaid-string)" } },
@@ -48,12 +51,12 @@ const highlighter = createHighlighterCoreSync({
   }],
 });
 
-function highlight(doc: Node) {
+function highlight(doc: Node, lang: "mermaid" | "markdown") {
   const decorations: Decoration[] = [];
   doc.descendants((node, position) => {
     if (node.type.name !== "codeBlock") return;
 
-    const lines = highlighter.codeToTokensBase(node.textContent, { lang: "mermaid", theme });
+    const lines = highlighter.codeToTokensBase(node.textContent, { lang, theme });
     for (const token of lines.flat()) {
       if (!token.color || token.color === foreground || !token.content.trim()) continue;
       const from = position + 1 + token.offset;
@@ -66,13 +69,17 @@ function highlight(doc: Node) {
   return DecorationSet.create(doc, decorations);
 }
 
-export const MermaidHighlighting = Extension.create({
-  name: "mermaidHighlighting",
+export const SourceHighlighting = Extension.create<{ language: "mermaid" | "markdown" }>({
+  name: "sourceHighlighting",
+  addOptions() {
+    return { language: "mermaid" };
+  },
   addProseMirrorPlugins() {
+    const language = this.options.language;
     return [new Plugin<DecorationSet>({
       state: {
-        init: (_, { doc }) => highlight(doc),
-        apply: (transaction, previous) => transaction.docChanged ? highlight(transaction.doc) : previous,
+        init: (_, { doc }) => highlight(doc, language),
+        apply: (transaction, previous) => transaction.docChanged ? highlight(transaction.doc, language) : previous,
       },
       props: {
         decorations(state) {

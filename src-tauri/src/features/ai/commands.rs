@@ -73,6 +73,8 @@ pub async fn chat_about_diagram(
     source: String,
     question: String,
     mode: Option<DiagramChatMode>,
+    context_paths: Option<Vec<String>>,
+    context_target: Option<String>,
 ) -> Result<Vec<DiagramChatExchange>, AiError> {
     let mode = mode.unwrap_or_default();
     let target = generation_target(load_settings(&app)?)?;
@@ -97,13 +99,43 @@ pub async fn chat_about_diagram(
         role: ChatRole::User,
         content: question.clone(),
     });
-    let reply = diagram_chat::complete(target, &source, messages, mode).await?;
+    let context = project_service(&app)
+        .and_then(|service| {
+            service.context_documents(&project, &path, context_paths.unwrap_or_default())
+        })
+        .map_err(|error| AiError::new(error.code, error.message))?;
+    let selected_target = context_target
+        .as_ref()
+        .map(|path| {
+            context
+                .iter()
+                .find(|file| &file.path == path)
+                .cloned()
+                .ok_or_else(|| {
+                    AiError::new(
+                        "contextTargetMissing",
+                        "Include the target Markdown file before asking for a context change.",
+                    )
+                })
+        })
+        .transpose()?;
+    let reply = diagram_chat::complete(
+        target,
+        &source,
+        messages,
+        mode,
+        &context,
+        context_target.as_deref(),
+    )
+    .await?;
     history.append(DiagramChatExchange {
         question,
         reply: reply.text,
         source,
         interrupted: reply.interrupted,
         mode,
+        context_paths: context.into_iter().map(|file| file.path).collect(),
+        context_target: selected_target,
     })
 }
 
