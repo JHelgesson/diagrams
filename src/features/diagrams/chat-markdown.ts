@@ -54,14 +54,22 @@ function canReview(block: Tokens.Code) {
 }
 
 function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = false) {
-  return DOMPurify.sanitize(parser.parser(tokens), {
+  let line = 1;
+  const html = includeSketches ? tokens.map(token => {
+    const start = line;
+    line += token.raw.split("\n").length - 1;
+    const block = parser.parser([token]);
+    return block ? `<span data-markdown-line="${start}"></span>${block}` : "";
+  }).join("") : parser.parser(tokens);
+  const markers = includeSketches ? ["data-sketch", "data-markdown-line"] : [];
+  return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "input",
       "li", "ol", "p", "pre", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
     ],
     ADD_TAGS: includeSketches ? ["span"] : [],
-    ALLOWED_ATTR: ["href", ...nonUrlAttributes, ...(includeSketches ? ["data-sketch"] : [])],
-    ADD_URI_SAFE_ATTR: [...nonUrlAttributes, ...(includeSketches ? ["data-sketch"] : [])],
+    ALLOWED_ATTR: ["href", ...nonUrlAttributes, ...markers],
+    ADD_URI_SAFE_ATTR: [...nonUrlAttributes, ...markers],
     ALLOWED_URI_REGEXP: webUrl,
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,

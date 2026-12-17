@@ -23,6 +23,7 @@
 
   let {
     value = $bindable(),
+    scrollElement = $bindable(null),
     initialValue,
     language = "mermaid",
     onCursor,
@@ -30,6 +31,7 @@
     sourceActions,
   }: {
     value: string;
+    scrollElement?: HTMLDivElement | null;
     initialValue: string;
     language?: SourceLanguage;
     onCursor?: (offset: number | undefined) => void;
@@ -306,7 +308,7 @@
     </div>
   </Card.Header>
 
-  <Card.Content class="min-h-0 min-w-0 flex-1 overflow-auto p-0 [overflow-anchor:none]">
+  <Card.Content bind:ref={scrollElement} class="min-h-0 min-w-0 flex-1 overflow-auto p-0 [overflow-anchor:none]">
     <div
       class="mermaid-editor-surface relative min-h-full"
       style:--line-number-digits={lineNumberDigits}

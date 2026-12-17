@@ -3,19 +3,25 @@ import { settingsApi } from "@/api/settings";
 import { renderMarkdownSketches } from "@/features/diagrams/chat-markdown";
 import { resolveDiagramConfig } from "@/features/diagrams/diagram-config";
 import { getDiagramDefinition } from "@/features/diagrams/diagram-types";
+import { isConfig, isLikeC4, modelSources } from "@/features/likec4/files";
+import type { ModelData } from "@/features/likec4/preview";
 import { parentFolder } from "./context-scope";
 
-type SketchReference = { label: string; href: string; path?: string };
-type SketchAsset = { src: string } | { error: string };
+export type SketchTarget = { path: string; view?: string };
+type SketchReference = { label: string; href: string; path?: string; view?: string; error?: string };
+type SketchAsset = { src: string } | { data: ModelData } | { error: string };
 export type SketchAssets = ReadonlyMap<string, SketchAsset>;
 let renderSequence = 0;
 
 export function projectSketches(tree: TreeNode[]) {
   const files: TreeNode[] = [];
-  function visit(nodes: TreeNode[]) {
+  function visit(nodes: TreeNode[], insideModel = false) {
+    const config = nodes.find(node => node.kind === "file" && isConfig(node.path));
+    if (config) files.push(config);
+    const configured = insideModel || Boolean(config);
     for (const node of nodes) {
-      if (node.kind === "folder") visit(node.children);
-      else if (getDiagramDefinition(node.path)) files.push(node);
+      if (node.kind === "folder") visit(node.children, configured);
+      else if (getDiagramDefinition(node.path) || (!configured && isLikeC4(node.path))) files.push(node);
     }
   }
   visit(tree);
@@ -38,7 +44,7 @@ function resolveReference(documentPath: string, href: string) {
   return path.join("/");
 }
 
-export function sketchReference(documentPath: string, sketch: TreeNode) {
+export function sketchReference(documentPath: string, sketch: TreeNode, view?: { id: string; label: string }) {
   const folder = parentFolder(documentPath).split("/").filter(Boolean);
   const target = sketch.path.split("/");
   let shared = 0;
@@ -47,17 +53,24 @@ export function sketchReference(documentPath: string, sketch: TreeNode) {
     ...folder.slice(shared).map(() => ".."),
     ...target.slice(shared).map((part) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")),
   ].join("/");
-  const label = sketch.name.replace(/\.[^.]+$/, "").replace(/[\\[\]]/g, "\\$&");
-  return `![${label}](${path})`;
+  const label = (view?.label ?? sketch.name.replace(/\.[^.]+$/, "")).replace(/[\\[\]]/g, "\\$&").replace(/\s*\n\s*/g, " ");
+  const fragment = view ? "#" + encodeURIComponent(view.id) : "";
+  return `![${label}](${path}${fragment})`;
 }
 
 export function parseMarkdownDocument(content: string, documentPath: string) {
   const sketches: SketchReference[] = [];
   const html = renderMarkdownSketches(content, ({ href, text }) => {
     try {
-      if (!getDiagramDefinition(decodeURIComponent(href))) return;
-      const path = resolveReference(documentPath, href);
-      return sketches.push({ href, path, label: text || (path ?? href).split("/").at(-1)! }) - 1;
+      const separator = href.indexOf("#");
+      const file = separator === -1 ? href : href.slice(0, separator);
+      const likec4 = isLikeC4(decodeURIComponent(file));
+      if (!likec4 && !getDiagramDefinition(decodeURIComponent(href))) return;
+      const path = resolveReference(documentPath, likec4 ? file : href);
+      const view = likec4 && separator !== -1 ? decodeURIComponent(href.slice(separator + 1)) : undefined;
+      const error = !path ? "Use a relative path inside this project."
+        : likec4 && (!view || /[\s\x00-\x1f#/?\\]/.test(view)) ? "Add a LikeC4 view ID after #." : undefined;
+      return sketches.push({ href, path, view, error, label: text || (path ?? href).split("/").at(-1)! }) - 1;
     } catch (error) {
       if (!(error instanceof URIError)) throw error;
       return;
@@ -66,27 +79,85 @@ export function parseMarkdownDocument(content: string, documentPath: string) {
   return { html, sketches };
 }
 
+function assetKey({ path, view }: SketchTarget) {
+  return view ? JSON.stringify([path, view]) : path;
+}
+
+export function sketchTargets(preview: ReturnType<typeof parseMarkdownDocument> | undefined) {
+  const targets = new Map<string, SketchTarget>();
+  for (const { path, view, error } of preview?.sketches ?? []) {
+    if (!path || error) continue;
+    const target = { path, view };
+    targets.set(assetKey(target), target);
+  }
+  return [...targets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, target]) => target);
+}
+
 export function withSketchImages(preview: ReturnType<typeof parseMarkdownDocument>, assets: SketchAssets) {
   if (!preview.sketches.length) return preview.html;
   const template = document.createElement("template");
   template.innerHTML = preview.html;
   for (const placeholder of template.content.querySelectorAll<HTMLSpanElement>("[data-sketch]")) {
-    const sketch = preview.sketches[Number(placeholder.dataset.sketch)];
+    const index = placeholder.dataset.sketch;
+    const sketch = preview.sketches[Number(index)];
     if (!sketch) continue;
     placeholder.removeAttribute("data-sketch");
-    const asset = sketch.path ? assets.get(sketch.path) : { error: "Use a relative path inside this project." };
+    const asset = sketch.error ? { error: sketch.error } : sketch.path
+      ? assets.get(assetKey({ path: sketch.path, view: sketch.view })) : undefined;
     if (asset && "src" in asset) {
       const image = document.createElement("img");
       image.className = "markdown-sketch";
       image.src = asset.src;
       image.alt = sketch.label;
       placeholder.replaceWith(image);
+    } else if (asset && "data" in asset) {
+      const view = document.createElement("span");
+      view.className = "markdown-likec4";
+      view.dataset.likec4Sketch = index;
+      view.setAttribute("role", "img");
+      view.setAttribute("aria-label", sketch.label);
+      placeholder.replaceWith(view);
     } else {
       placeholder.className = "markdown-sketch-status";
       placeholder.textContent = asset ? `${sketch.label} (${sketch.href}) · ${asset.error}` : `Loading ${sketch.label}…`;
     }
   }
   return template.innerHTML;
+}
+
+export async function readSketchModel(project: string, path: string, signal?: AbortSignal) {
+  const files = await projectsApi.readLikeC4Model(project, path);
+  const active = files.find(file => file.path === path);
+  if (!active) throw new Error("The referenced LikeC4 file is missing.");
+  const { analyze } = await import("@/features/likec4/analysis");
+  const { data, views, error } = await analyze(modelSources(files, active.path, active.source), signal);
+  if (!data || !views) throw new Error(error || "Cannot load the LikeC4 model.");
+  return { data, views };
+}
+
+export async function mountLikeC4Sketches(
+  host: HTMLElement,
+  preview: ReturnType<typeof parseMarkdownDocument>,
+  assets: SketchAssets,
+  signal: AbortSignal,
+) {
+  const views = host.querySelectorAll<HTMLElement>("[data-likec4-sketch]");
+  if (!views.length) return;
+  const { embedView } = await import("@/features/likec4/preview");
+  if (signal.aborted) return;
+  await Promise.all(Array.from(views, async element => {
+    const sketch = preview.sketches[Number(element.dataset.likec4Sketch)];
+    if (!sketch?.path || !sketch.view) return;
+    const asset = assets.get(assetKey({ path: sketch.path, view: sketch.view }));
+    if (!asset || !("data" in asset)) return;
+    try {
+      await embedView(element, asset.data, sketch.view, signal);
+    } catch (cause) {
+      if (signal.aborted) return;
+      element.className = "markdown-sketch-status";
+      element.textContent = `${sketch.label} (${sketch.href}) · ${errorMessage(cause)}`;
+    }
+  }));
 }
 
 function imageSource(source: string) {
@@ -101,14 +172,24 @@ function imageSource(source: string) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
 }
 
-export async function loadProjectSketches(project: string, paths: string[]): Promise<SketchAssets> {
+export async function loadProjectSketches(project: string, targets: SketchTarget[], signal?: AbortSignal): Promise<SketchAssets> {
   let appearance: Promise<[Awaited<ReturnType<typeof settingsApi.get>>, Awaited<ReturnType<typeof projectsApi.getDiagramConfig>>]> | undefined;
-  return new Map(await Promise.all(paths.map(async (path): Promise<[string, SketchAsset]> => {
+  const models = new Map<string, ReturnType<typeof readSketchModel>>();
+  return new Map(await Promise.all(targets.map(async (target): Promise<[string, SketchAsset]> => {
+    const { path, view } = target;
+    const key = assetKey(target);
     try {
+      if (view) {
+        let model = models.get(path);
+        if (!model) models.set(path, model = readSketchModel(project, path, signal));
+        const { data, views } = await model;
+        if (!views.some(candidate => candidate.id === view)) throw new Error(`LikeC4 view “${view}” was not found.`);
+        return [key, { data }];
+      }
       const source = await projectsApi.readDiagram(project, path);
       if (getDiagramDefinition(path)?.type === "excalidraw") {
         const { renderDrawingSvg } = await import("@/features/drawings/drawing-sdk");
-        return [path, { src: imageSource(await renderDrawingSvg(source)) }];
+        return [key, { src: imageSource(await renderDrawingSvg(source)) }];
       }
       const { renderMermaid } = await import("@/features/diagrams/render-mermaid");
       appearance ??= Promise.all([settingsApi.get(), projectsApi.getDiagramConfig(project)]);
@@ -116,9 +197,9 @@ export async function loadProjectSketches(project: string, paths: string[]): Pro
       await document.fonts.ready;
       const config = resolveDiagramConfig(settings.diagramDefaults, manifest.defaults, manifest.diagrams[path]);
       const { svg } = await renderMermaid(`markdown-preview-${++renderSequence}`, source, config);
-      return [path, { src: imageSource(svg) }];
+      return [key, { src: imageSource(svg) }];
     } catch (cause) {
-      return [path, { error: errorMessage(cause) }];
+      return [key, { error: errorMessage(cause) }];
     }
   })));
 }

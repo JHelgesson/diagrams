@@ -9,6 +9,12 @@
   margin: 0.75rem auto;
 }
 
+.markdown-likec4 {
+  display: block;
+  margin: 0.75rem auto;
+  break-inside: avoid;
+}
+
 .markdown-sketch-status {
   display: block;
   padding: 0.55rem 0.75rem;
