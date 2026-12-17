@@ -20,7 +20,7 @@ pub fn validate_name(name: &str, kind: EntryKind) -> Result<(), ProjectError> {
     }
     if kind == EntryKind::File && !is_project_file(Path::new(name)) {
         return Err(ProjectError::invalid_name(
-            "Project filenames must end with .mmd, .md or .markdown.",
+            "Choose a Mermaid, Excalidraw, Markdown or LikeC4 file.",
         ));
     }
     Ok(())
@@ -93,8 +93,35 @@ pub fn is_markdown_path(path: &Path) -> bool {
         })
 }
 
+pub fn is_drawing_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("excalidraw"))
+}
+
+pub const LIKEC4_CONFIG: &str = "likec4.config.json";
+
+pub fn is_likec4_config(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some(LIKEC4_CONFIG | ".likec4.config.json" | ".likec4rc")
+    )
+}
+
+pub fn is_likec4_source(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["c4", "likec4", "like-c4"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))
+    })
+}
+
 pub fn is_project_file(path: &Path) -> bool {
-    is_diagram_path(path) || is_markdown_path(path)
+    is_diagram_path(path)
+        || is_drawing_path(path)
+        || is_markdown_path(path)
+        || is_likec4_source(path)
+        || is_likec4_config(path)
 }
 
 pub fn relative_path(root: &Path, path: &Path) -> Result<String, ProjectError> {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-likec4-versions"
+description = "Enables the likec4_versions command without any pre-configured scope."
+commands.allow = ["likec4_versions"]
+
+[[permission]]
+identifier = "deny-likec4-versions"
+description = "Denies the likec4_versions command without any pre-configured scope."
+commands.deny = ["likec4_versions"]

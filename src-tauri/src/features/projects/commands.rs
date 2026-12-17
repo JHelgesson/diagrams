@@ -23,7 +23,7 @@ fn version_history(
     project: &str,
     path: &str,
 ) -> Result<VersionHistory, ProjectError> {
-    let diagram = service(app)?.diagram_file(project, path)?;
+    let diagram = service(app)?.visual_file(project, path)?;
     let local_data = app
         .path()
         .app_local_data_dir()
@@ -69,6 +69,47 @@ pub fn list_project_tree(app: AppHandle, project: String) -> Result<Vec<TreeNode
 #[tauri::command]
 pub fn read_diagram(app: AppHandle, project: String, path: String) -> Result<String, ProjectError> {
     service(&app)?.read_diagram(&project, &path)
+}
+
+#[tauri::command]
+pub fn create_likec4_model(
+    app: AppHandle,
+    project: String,
+    folder: String,
+    name: String,
+) -> Result<TreeNode, ProjectError> {
+    service(&app)?.create_likec4_model(&project, &folder, &name)
+}
+
+#[tauri::command]
+pub fn read_likec4_model(
+    app: AppHandle,
+    project: String,
+    path: String,
+) -> Result<Vec<super::model::ContextDocument>, ProjectError> {
+    service(&app)?.read_likec4_model(&project, &path)
+}
+
+#[tauri::command]
+pub fn write_likec4_file(
+    app: AppHandle,
+    project: String,
+    path: String,
+    expected: String,
+    content: String,
+) -> Result<(), ProjectError> {
+    service(&app)?.write_likec4_file(&project, &path, &expected, &content)
+}
+
+#[tauri::command]
+pub fn write_drawing(
+    app: AppHandle,
+    project: String,
+    path: String,
+    expected: String,
+    content: String,
+) -> Result<(), ProjectError> {
+    service(&app)?.write_drawing(&project, &path, &expected, &content)
 }
 
 #[tauri::command]
@@ -174,4 +215,33 @@ pub fn save_context_selection(
     selection: ContextSelection,
 ) -> Result<(), ProjectError> {
     service(&app)?.save_context_selection(&project, &folder, selection)
+}
+
+fn model_storage(app: &AppHandle) -> Result<std::path::PathBuf, ProjectError> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| ProjectError::io("locate model history", e))?
+        .join("likec4-versions"))
+}
+
+#[tauri::command]
+pub fn likec4_versions(
+    app: AppHandle,
+    project: String,
+    config: String,
+    save: bool,
+) -> Result<Vec<DiagramVersion>, ProjectError> {
+    service(&app)?.model_versions(&project, &config, model_storage(&app)?, save)
+}
+
+#[tauri::command]
+pub fn apply_likec4_changes(
+    app: AppHandle,
+    project: String,
+    config: String,
+    expected: super::model::ModelSources,
+    edit: super::model::ModelEdit,
+) -> Result<(), ProjectError> {
+    service(&app)?.apply_model(&project, &config, model_storage(&app)?, expected, edit)
 }

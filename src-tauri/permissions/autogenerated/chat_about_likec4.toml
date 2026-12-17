@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chat-about-likec4"
+description = "Enables the chat_about_likec4 command without any pre-configured scope."
+commands.allow = ["chat_about_likec4"]
+
+[[permission]]
+identifier = "deny-chat-about-likec4"
+description = "Denies the chat_about_likec4 command without any pre-configured scope."
+commands.deny = ["chat_about_likec4"]

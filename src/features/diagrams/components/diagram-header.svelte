@@ -24,6 +24,7 @@
     canExport = false,
     copying = false,
     onExport,
+    onExportSvg,
     onCopy,
     onConfigure,
     onHistory,
@@ -33,12 +34,14 @@
     closeLabel = "Close Markdown editor",
     chatOpen = false,
     onChat,
+    chatLabel = "Diagram chat",
   }: {
     filePath: string;
     saveStatus?: SaveStatus;
     canExport?: boolean;
     copying?: boolean;
     onExport?: () => void;
+    onExportSvg?: () => void;
     onCopy?: () => void;
     onConfigure?: () => void;
     onHistory?: () => void;
@@ -47,6 +50,7 @@
     onCloseFile?: () => void;
     closeLabel?: string;
     chatOpen?: boolean;
+    chatLabel?: string;
     onChat?: () => void;
   } = $props();
 </script>
@@ -79,7 +83,7 @@
       {/if}
       {#if onChat}
         <Button variant={chatOpen ? "secondary" : "ghost"} size="sm" class="rounded-md px-2" onclick={onChat}
-          aria-label="Diagram chat" aria-expanded={chatOpen} title="Diagram chat">
+          aria-label={chatLabel} aria-expanded={chatOpen} title={chatLabel}>
           <MessageSquareIcon class="size-3.5" aria-hidden="true" />
           <span class="hidden @2xl:inline">Chat</span>
         </Button>
@@ -137,6 +141,11 @@
           <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport} onSelect={onExport}>
             <DownloadIcon aria-hidden="true" /> Export PNG…
           </DropdownMenu.Item>
+          {#if onExportSvg}
+            <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport} onSelect={onExportSvg}>
+              <DownloadIcon aria-hidden="true" /> Export SVG…
+            </DropdownMenu.Item>
+          {/if}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     {/if}

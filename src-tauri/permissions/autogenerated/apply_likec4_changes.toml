@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-likec4-changes"
+description = "Enables the apply_likec4_changes command without any pre-configured scope."
+commands.allow = ["apply_likec4_changes"]
+
+[[permission]]
+identifier = "deny-apply-likec4-changes"
+description = "Denies the apply_likec4_changes command without any pre-configured scope."
+commands.deny = ["apply_likec4_changes"]

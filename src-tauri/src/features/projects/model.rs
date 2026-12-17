@@ -92,3 +92,12 @@ pub fn compare_nodes(left: &TreeNode, right: &TreeNode) -> Ordering {
         _ => compare_names(&left.name, &right.name),
     }
 }
+
+pub type ModelSources = BTreeMap<String, String>;
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ModelEdit {
+    Proposal { sources: ModelSources },
+    Restore { id: u64 },
+}

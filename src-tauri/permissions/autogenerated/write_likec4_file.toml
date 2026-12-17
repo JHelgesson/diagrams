@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-likec4-file"
+description = "Enables the write_likec4_file command without any pre-configured scope."
+commands.allow = ["write_likec4_file"]
+
+[[permission]]
+identifier = "deny-write-likec4-file"
+description = "Denies the write_likec4_file command without any pre-configured scope."
+commands.deny = ["write_likec4_file"]

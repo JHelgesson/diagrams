@@ -76,6 +76,14 @@ export const projectsApi = {
     invoke<string>("read_diagram", { project, path }),
   writeDiagram: (project: string, path: string, content: string) =>
     invoke<void>("write_diagram", { project, path, content }),
+  createLikeC4Model: (project: string, folder: string, name: string) =>
+    invoke<TreeNode>("create_likec4_model", { project, folder, name }),
+  readLikeC4Model: (project: string, path: string) =>
+    invoke<ContextDocument[]>("read_likec4_model", { project, path }),
+  writeLikeC4File: (project: string, path: string, expected: string, content: string) =>
+    invoke<void>("write_likec4_file", { project, path, expected, content }),
+  writeDrawing: (project: string, path: string, expected: string, content: string) =>
+    invoke<void>("write_drawing", { project, path, expected, content }),
   readContext: (project: string, path: string) =>
     invoke<string>("read_context_file", { project, path }),
   writeContext: (project: string, path: string, expected: string, content: string) =>
@@ -131,6 +139,8 @@ export const projectsApi = {
 };
 
 export const exportApi = {
+  drawing: (path: string | null, data: string) =>
+    invoke<void>("export_drawing", { path, data }),
   inspectPng: (svg: string, options: PngOptions) =>
     invoke<PngMetadata>("inspect_diagram_png", { svg, options }),
   savePng: (svg: string, path: string, options: PngOptions) =>

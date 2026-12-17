@@ -58,3 +58,50 @@ pub async fn copy_diagram_png(
 
     Ok(rendered.metadata)
 }
+
+/// Excalidraw renders its own lettering and embedded images in the webview.
+/// Preserve that output instead of re-rendering it through the Mermaid renderer.
+#[tauri::command]
+pub async fn export_drawing(
+    app: AppHandle,
+    path: Option<PathBuf>,
+    data: String,
+) -> Result<(), ExportError> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if let Some(path) = path.as_ref() {
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+            && data.trim_start().starts_with("<svg ")
+        {
+            return std::fs::write(path, data)
+                .map_err(|e| ExportError::new("write_failed", e.to_string()));
+        }
+        if !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            return Err(ExportError::new(
+                "invalid_path",
+                "Choose a PNG or SVG file.",
+            ));
+        }
+    }
+    let png = STANDARD
+        .decode(data)
+        .map_err(|e| ExportError::new("invalid_png", e.to_string()))?;
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(ExportError::new("invalid_png", "Expected a PNG image."));
+    }
+    if let Some(path) = path {
+        return std::fs::write(path, png)
+            .map_err(|e| ExportError::new("write_failed", e.to_string()));
+    }
+    let image = tauri::image::Image::from_bytes(&png)
+        .map_err(|e| ExportError::new("invalid_png", e.to_string()))?;
+    app.clipboard()
+        .write_image(&image)
+        .map_err(|e| ExportError::new("clipboard_failed", e.to_string()))
+}

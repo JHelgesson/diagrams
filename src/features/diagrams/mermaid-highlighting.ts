@@ -31,11 +31,27 @@ const mermaid = {
   ],
 };
 
+export type SourceLanguage = "mermaid" | "markdown" | "likec4";
+const likec4 = {
+  name: "likec4",
+  scopeName: "source.likec4",
+  repository: {},
+  patterns: [
+    { begin: "/\\*", end: "\\*/", name: "comment.block" },
+    { match: "//.*", name: "comment.line" },
+    { begin: "'''", end: "'''", name: "string.quoted" },
+    { match: /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/.source, name: "string.quoted" },
+    { match: /\b(specification|element|relationship|model|views?|dynamic|deployment|include|exclude|of|style|title|description|shape|color|technology|autoLayout|tag|extend|with|where|import|from|true|false)\b|->|<-/.source, name: "keyword" },
+    { match: /[\w-]+(?=\s*=)/.source, name: "entity.name.function" },
+    { match: /\b\d+\b/.source, name: "constant.numeric" },
+  ],
+};
+
 const foreground = "var(--foreground)";
 const theme = "mermaid-source";
 const highlighter = createHighlighterCoreSync({
   engine: createJavaScriptRegexEngine(),
-  langs: [mermaid, ...markdownGrammars.map((grammar) => ({ ...grammar, embeddedLangs: [] }))],
+  langs: [mermaid, likec4, ...markdownGrammars.map((grammar) => ({ ...grammar, embeddedLangs: [] }))],
   themes: [{
     name: theme,
     fg: foreground,
@@ -51,7 +67,7 @@ const highlighter = createHighlighterCoreSync({
   }],
 });
 
-function highlight(doc: Node, lang: "mermaid" | "markdown") {
+function highlight(doc: Node, lang: SourceLanguage) {
   const decorations: Decoration[] = [];
   doc.descendants((node, position) => {
     if (node.type.name !== "codeBlock") return;
@@ -69,7 +85,7 @@ function highlight(doc: Node, lang: "mermaid" | "markdown") {
   return DecorationSet.create(doc, decorations);
 }
 
-export const SourceHighlighting = Extension.create<{ language: "mermaid" | "markdown" }>({
+export const SourceHighlighting = Extension.create<{ language: SourceLanguage }>({
   name: "sourceHighlighting",
   addOptions() {
     return { language: "mermaid" };

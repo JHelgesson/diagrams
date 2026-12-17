@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-likec4-model"
+description = "Enables the create_likec4_model command without any pre-configured scope."
+commands.allow = ["create_likec4_model"]
+
+[[permission]]
+identifier = "deny-create-likec4-model"
+description = "Denies the create_likec4_model command without any pre-configured scope."
+commands.deny = ["create_likec4_model"]

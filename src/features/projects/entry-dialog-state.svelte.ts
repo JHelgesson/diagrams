@@ -1,10 +1,12 @@
 import type { EntryKind, TreeNode } from "@/api/projects";
 
+export type NewEntryKind = EntryKind | "drawing" | "model" | "source";
 export type EntryDialogMode = "create" | "rename";
 
 export class EntryDialogState {
   open = $state(false);
   mode = $state<EntryDialogMode>("create");
+  creation = $state<NewEntryKind>();
   kind = $state<EntryKind>("file");
   parentPath = $state("");
   target = $state<TreeNode | null>(null);
@@ -13,9 +15,10 @@ export class EntryDialogState {
   description = $state("");
   status = $state("");
 
-  openCreate(parentPath: string, kind: EntryKind) {
+  openCreate(parentPath: string, kind: NewEntryKind) {
     this.mode = "create";
-    this.kind = kind;
+    this.creation = kind;
+    this.kind = kind === "model" || kind === "folder" ? "folder" : "file";
     this.parentPath = parentPath;
     this.target = null;
     this.error = "";
@@ -26,6 +29,7 @@ export class EntryDialogState {
 
   openRename(node: TreeNode) {
     this.mode = "rename";
+    this.creation = undefined;
     this.kind = node.kind;
     this.target = node;
     this.error = "";

@@ -1,12 +1,21 @@
 [[set]]
 identifier = "project-files"
-description = "Allows the main window to manage Mermaid projects inside the application-owned project root."
+description = "Allows the main window to manage projects inside the application-owned project root."
 permissions = [
   "allow-list-projects",
   "allow-create-project",
   "allow-list-project-tree",
   "allow-read-diagram",
   "allow-write-diagram",
+  "allow-export-drawing",
+  "allow-write-drawing",
+  "allow-likec4-versions",
+  "allow-apply-likec4-changes",
+  "allow-likec4-chat-history",
+  "allow-chat-about-likec4",
+  "allow-write-likec4-file",
+  "allow-read-likec4-model",
+  "allow-create-likec4-model",
   "allow-read-context-file",
   "allow-write-context-file",
   "allow-create-context-file",

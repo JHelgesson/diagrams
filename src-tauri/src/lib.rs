@@ -36,6 +36,15 @@ pub fn run() {
             commands::list_project_tree,
             commands::read_diagram,
             commands::write_diagram,
+            export::commands::export_drawing,
+            commands::write_drawing,
+            commands::likec4_versions,
+            commands::apply_likec4_changes,
+            ai::commands::likec4_chat_history,
+            ai::commands::chat_about_likec4,
+            commands::write_likec4_file,
+            commands::read_likec4_model,
+            commands::create_likec4_model,
             commands::read_context_file,
             commands::write_context_file,
             commands::create_context_file,
@@ -70,7 +79,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn context_commands_are_allowed_only_in_the_main_window() {
+    fn editor_commands_are_allowed_only_in_the_main_window() {
         let mut context = super::application_context();
         let authority = context.runtime_authority_mut();
         let origin = tauri::ipc::Origin::Local;
@@ -78,6 +87,15 @@ mod tests {
         for command in [
             "read_context_file",
             "write_context_file",
+            "export_drawing",
+            "write_drawing",
+            "likec4_versions",
+            "apply_likec4_changes",
+            "likec4_chat_history",
+            "chat_about_likec4",
+            "write_likec4_file",
+            "read_likec4_model",
+            "create_likec4_model",
             "create_context_file",
             "save_context_selection",
         ] {

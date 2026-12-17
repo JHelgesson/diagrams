@@ -1,5 +1,5 @@
 use super::{error::AiError, model::DiagramChatExchange};
-use crate::utils::file_identity::file_identity;
+use crate::utils::file_identity::path_identity;
 use std::{
     fs::{self, File},
     io::{self, BufReader, Write},
@@ -16,9 +16,8 @@ pub(crate) struct ChatHistory {
 
 impl ChatHistory {
     pub fn for_diagram(directory: &Path, diagram: &Path) -> Result<Self, AiError> {
-        let key = File::open(diagram)
-            .and_then(|file| file_identity(&file))
-            .map_err(|error| history_error("identify the diagram", error))?;
+        let key =
+            path_identity(diagram).map_err(|error| history_error("identify the diagram", error))?;
         Ok(Self {
             path: directory.join(format!("{key}.json")),
         })

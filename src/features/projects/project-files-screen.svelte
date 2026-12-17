@@ -2,7 +2,10 @@
   import { onNavigate } from "$app/navigation";
   import FolderTreeIcon from "@lucide/svelte/icons/folder-tree";
   import { onMount } from "svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { hasModelConfig } from "@/features/likec4/files";
+  import NewEntries from "./components/new-entries.svelte";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import { Button, buttonVariants } from "$lib/components/ui/button";
   import * as Sheet from "$lib/components/ui/sheet";
   import { settingsApi } from "@/api/settings";
   import ContextEditor from "@/features/context/context-editor.svelte";
@@ -114,15 +117,14 @@
       </div>
       <h2 class="mt-4 text-base font-semibold">Project files</h2>
       <p class="text-muted-foreground mt-2 text-sm">
-        Manage folders and diagram files here. Open a diagram from the sidebar
-        to enter its dedicated editor.
+        Open a file from the sidebar or create a diagram, drawing or Markdown context.
       </p>
-      <Button
-        class="mt-5"
-        onclick={() => project.openCreateDialog("", "file")}
-      >
-        Create diagram
-      </Button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger class={buttonVariants({ class: "mt-5" })}>New file or folder</DropdownMenu.Trigger>
+        <DropdownMenu.Content>
+          <NewEntries folder="" inModel={hasModelConfig(project.tree)} oncreate={project.openCreateDialog} onnewcontext={(folder) => (project.contextCreateFolder = folder)} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
       {#if project.error}
         <p class="text-destructive mt-4 text-xs" role="alert">
           {project.error}

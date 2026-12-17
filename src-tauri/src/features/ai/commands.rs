@@ -233,3 +233,75 @@ where
 
     clean_mermaid_response(&response)
 }
+fn model_history(app: &AppHandle, project: &str, config: &str) -> Result<ChatHistory, AiError> {
+    let dir = project_service(app)
+        .and_then(|service| service.model_directory(project, config))
+        .map_err(|e| AiError::new(e.code, e.message))?;
+    let storage = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| AiError::new("modelHistory", e.to_string()))?;
+    ChatHistory::for_diagram(&storage.join("likec4-chats"), &dir)
+}
+
+#[tauri::command]
+pub fn likec4_chat_history(
+    app: AppHandle,
+    project: String,
+    config: String,
+) -> Result<Vec<DiagramChatExchange>, AiError> {
+    model_history(&app, &project, &config)?.read()
+}
+
+#[tauri::command]
+pub async fn chat_about_likec4(
+    app: AppHandle,
+    project: String,
+    config: String,
+    request: super::model_chat::ModelQuestion,
+) -> Result<Vec<DiagramChatExchange>, AiError> {
+    let target = generation_target(load_settings(&app)?)?;
+    let history = model_history(&app, &project, &config)?;
+    let service = project_service(&app).map_err(|e| AiError::new(e.code, e.message))?;
+    if service
+        .model_sources(&project, &config)
+        .map_err(|e| AiError::new(e.code, e.message))?
+        != request.expected
+    {
+        return Err(AiError::new(
+            "modelChanged",
+            "The model changed on disk. Refresh Files before sending.",
+        ));
+    }
+    let context = service
+        .context_documents(&project, &config, request.context_paths.clone())
+        .map_err(|e| AiError::new(e.code, e.message))?;
+    let selected = request
+        .context_target
+        .as_ref()
+        .map(|path| {
+            context
+                .iter()
+                .find(|f| &f.path == path)
+                .cloned()
+                .ok_or_else(|| {
+                    AiError::new(
+                        "contextMissing",
+                        "Select a Markdown file in the model's context.",
+                    )
+                })
+        })
+        .transpose()?;
+    let messages = super::model_chat::messages(&request, &history.read()?, &context)?;
+    let reply = diagram_chat::send_messages(target, messages).await?;
+    history.append(DiagramChatExchange {
+        question: request.question,
+        reply: reply.text,
+        source: serde_json::to_string(&request.expected)
+            .map_err(|e| AiError::new("modelHistory", e.to_string()))?,
+        interrupted: reply.interrupted,
+        mode: request.mode,
+        context_paths: request.context_paths,
+        context_target: selected,
+    })
+}

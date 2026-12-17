@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
   import { errorMessage, projectsApi, type DiagramVersion } from "@/api/projects";
@@ -7,12 +7,13 @@
   import DiagramComparison from "./diagram-comparison.svelte";
   import DiagramComparisonDialog from "./diagram-comparison-dialog.svelte";
 
-  let { open = $bindable(false), project, path, source, config, onRestore }: {
+  let { open = $bindable(false), project, path, source, config, comparison, onRestore }: {
     open?: boolean;
     project: string;
     path: string;
     source: string;
-    config: ResolvedDiagramConfig;
+    config?: ResolvedDiagramConfig;
+    comparison?: Snippet<[string,string]>;
     onRestore: (expected: string, replacement: string) => Promise<void>;
   } = $props();
 
@@ -85,7 +86,11 @@
 
     {#if selected}
       {#key selected.id}
-        <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
+        {#if comparison}
+          {@render comparison(source, selected.source)}
+        {:else if config}
+          <DiagramComparison before={source} after={selected.source} {config} afterTitle="Saved diagram" />
+        {/if}
       {/key}
     {:else if working}
       <p class="text-muted-foreground py-5 text-xs" role="status">Loading versions…</p>

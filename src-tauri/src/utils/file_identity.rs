@@ -46,3 +46,15 @@ pub(crate) fn file_identity(file: &File) -> io::Result<String> {
     let created = file.metadata()?.creation_time();
     Ok(format!("{:x}-{id:x}-{created:x}", info.VolumeSerialNumber))
 }
+
+/// On Windows opening a directory handle requires FILE_FLAG_BACKUP_SEMANTICS.
+pub(crate) fn path_identity(path: &std::path::Path) -> io::Result<String> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    file_identity(&options.open(path)?)
+}

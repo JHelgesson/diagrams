@@ -5,6 +5,7 @@
   import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
+  import { containingModel } from "@/features/likec4/files";
   import { markdownInFolder } from "./context-scope";
 
   let { folder }: { folder: string } = $props();
@@ -77,8 +78,10 @@
         <p class="text-destructive text-xs" role="alert">{error || project.contextLoadError}</p>
       {/if}
       <Dialog.Footer class="flex-wrap">
+        {#if !containingModel(project.tree,folder)}
         <Button type="button" size="sm" variant="ghost" class="sm:mr-auto" disabled={saving}
           onclick={() => { close(); project.contextCreateFolder = folder; }}><FilePlusIcon />New context…</Button>
+        {/if}
         <Button type="button" size="sm" variant="outline" onclick={close} disabled={saving}>Cancel</Button>
         <Button type="submit" size="sm" disabled={saving || Boolean(project.contextLoadError)}>Save selection</Button>
       </Dialog.Footer>

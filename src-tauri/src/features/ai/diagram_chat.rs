@@ -116,6 +116,13 @@ pub(crate) async fn complete(
     context_target: Option<&str>,
 ) -> Result<AiReply, AiError> {
     let messages = build_messages(source, messages, mode, context, context_target)?;
+    send_messages(target, messages).await
+}
+
+pub(crate) async fn send_messages(
+    target: GenerationTarget,
+    messages: Vec<ChatMessage>,
+) -> Result<AiReply, AiError> {
     let mut reply = match target {
         GenerationTarget::OpenAi(target) => open_ai::complete(target, messages).await?,
         GenerationTarget::Ollama(model) => {

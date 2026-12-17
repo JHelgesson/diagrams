@@ -44,8 +44,18 @@ pub struct DiagramChatExchange {
     pub interrupted: bool,
     #[serde(default)]
     pub mode: DiagramChatMode,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        rename = "contextPaths",
+        alias = "context_paths",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub context_paths: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "contextTarget",
+        alias = "context_target",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub context_target: Option<ContextDocument>,
 }

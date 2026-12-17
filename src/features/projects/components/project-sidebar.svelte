@@ -1,7 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import FilePlusIcon from "@lucide/svelte/icons/file-plus-2";
-  import FolderPlusIcon from "@lucide/svelte/icons/folder-plus";
   import ChevronsUpDownIcon from "@lucide/svelte/icons/chevrons-up-down";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import PlusIcon from "@lucide/svelte/icons/plus";
@@ -12,7 +11,10 @@
   import FileTextIcon from "@lucide/svelte/icons/file-text";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Sidebar from "$lib/components/ui/sidebar";
-  import type { EntryKind, Project, TreeNode } from "@/api/projects";
+  import { hasModelConfig } from "@/features/likec4/files";
+  import NewEntries from "./new-entries.svelte";
+  import type { NewEntryKind } from "../entry-dialog-state.svelte";
+  import type { Project, TreeNode } from "@/api/projects";
 
   let {
     projectName,
@@ -42,7 +44,7 @@
     onselect: (node: TreeNode) => void;
     oncontext: (folder: string) => void;
     onnewcontext: (folder: string) => void;
-    oncreate: (parentPath: string, kind: EntryKind) => void;
+    oncreate: (parentPath: string, kind: NewEntryKind) => void;
     onrename: (node: TreeNode) => void;
     onmovetotrash: (node: TreeNode) => void;
     onrefresh: () => void;
@@ -83,7 +85,9 @@
           {/if}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onclick={() => oncontext("")}><FileTextIcon />Project context</DropdownMenu.Item>
-          <DropdownMenu.Item onclick={() => onnewcontext("")}><FilePlusIcon />New context…</DropdownMenu.Item>
+          {#if !hasModelConfig(tree)}
+            <DropdownMenu.Item onclick={() => onnewcontext("")}><FilePlusIcon />New context…</DropdownMenu.Item>
+          {/if}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onclick={onnewproject}>
             <PlusIcon />
@@ -112,24 +116,14 @@
       <span class="text-muted-foreground text-[0.62rem] font-semibold tracking-widest uppercase">
         Files
       </span>
-      <div class="flex">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="New diagram"
-          onclick={() => oncreate("", "file")}
-        >
-          <FilePlusIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="New folder"
-          onclick={() => oncreate("", "folder")}
-        >
-          <FolderPlusIcon />
-        </Button>
-      </div>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger aria-label="New" title="New" class="hover:bg-sidebar-accent flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium">
+          <PlusIcon class="size-3.5" />New
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end">
+          <NewEntries folder="" inModel={hasModelConfig(tree)} {oncreate} {onnewcontext} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
     </div>
 
     {#if tree.length === 0}
@@ -140,12 +134,13 @@
       <div role="tree" aria-label="Project files" class="select-none">
         {#each tree as node (node.path)}
           <ProjectTreeNode
+            inModel={hasModelConfig(tree)}
             {node}
             {activePath}
             {onselect}
             {oncreate}
-          {oncontext}
-          {onnewcontext}
+            {oncontext}
+            {onnewcontext}
             {onrename}
             {onmovetotrash}
           />

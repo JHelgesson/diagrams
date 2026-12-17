@@ -14,6 +14,12 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "@likec4/config": "1.61.1",
+    "@likec4/core": "1.61.1",
+    "@likec4/diagram": "1.61.1",
+    "@likec4/language-services": "1.61.1",
+    "@likec4/layouts": "1.61.1",
     "@shikijs/core": "^4.6.1",
     "@shikijs/engine-javascript": "^4.6.1",
     "@shikijs/langs": "^4.6.1",
@@ -25,8 +31,11 @@
     "@tiptap/starter-kit": "^3.26.1",
     "diff": "^9.0.0",
     "dompurify": "3.5.1",
+    "events": "3.3.0",
     "marked": "16.4.2",
-    "mermaid": "^12.4.1"
+    "mermaid": "^12.4.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@fontsource-variable/fira-code": "^5.3.1",
@@ -44,6 +53,8 @@
     "@tauri-apps/cli": "^2",
     "@testing-library/svelte": "^5.3.1",
     "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "bits-ui": "^2.18.1",
     "clsx": "^2.1.1",
     "embla-carousel-svelte": "^8.6.0",

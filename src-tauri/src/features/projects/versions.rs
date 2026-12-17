@@ -1,5 +1,5 @@
 use super::error::ProjectError;
-use crate::utils::file_identity::file_identity;
+use crate::utils::file_identity::path_identity;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -36,9 +36,8 @@ pub struct VersionHistory {
 
 impl VersionHistory {
     pub fn new(directory: PathBuf, diagram: &Path) -> Result<Self, ProjectError> {
-        let id = File::open(diagram)
-            .and_then(|file| file_identity(&file))
-            .map_err(|error| ProjectError::io("identify diagram", error))?;
+        let id =
+            path_identity(diagram).map_err(|error| ProjectError::io("identify diagram", error))?;
         let path = directory.join(format!("{id}.json"));
         Ok(Self { directory, path })
     }

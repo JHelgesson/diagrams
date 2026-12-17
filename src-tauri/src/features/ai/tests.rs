@@ -298,3 +298,96 @@ fn context_proposals_include_the_selected_file_and_request_a_markdown_replacemen
     assert_eq!(messages[1].content.matches("team/decisions.md").count(), 1);
     assert!(messages[1].content.contains("Other Markdown references"));
 }
+#[test]
+fn likec4_messages_have_the_whole_model_scope_and_separate_edit_modes() {
+    use super::{
+        model::DiagramChatExchange,
+        model_chat::{messages, ModelQuestion},
+    };
+    use crate::features::projects::model::ContextDocument;
+    let context = ContextDocument {
+        path: "team/notes.md".into(),
+        source: "Reference notes".into(),
+    };
+    let mut request: ModelQuestion = serde_json::from_value(serde_json::json!({
+        "question":"Add a queue","mode":"propose","activeFile":"model.c4","view":"internals",
+        "expected":{"model.c4":"model {}","views/main.c4":"views {}","likec4.config.json":"{}"},
+        "diagnostics":"Missing queue","contextPaths":[context.path],"repair":"Bad proposal"
+    }))
+    .unwrap();
+    let history = vec![DiagramChatExchange {
+        question: "What is a queue?".into(),
+        reply: "Earlier reply".into(),
+        source: "{}".into(),
+        mode: DiagramChatMode::Ask,
+        interrupted: false,
+        context_paths: vec![],
+        context_target: None,
+    }];
+    let result = messages(&request, &history, std::slice::from_ref(&context)).unwrap();
+    assert!(result[0].content.contains("\"operation\":\"create\""));
+    assert_eq!(result[2].content, "Earlier reply");
+    for text in [
+        "model.c4",
+        "views/main.c4",
+        "internals",
+        "likec4.config.json",
+        "Reference notes",
+        "Missing queue",
+        "Bad proposal",
+        "Add a queue",
+    ] {
+        assert!(result[3].content.contains(text));
+    }
+    request.mode = DiagramChatMode::Ask;
+    request.repair = None;
+    assert!(!messages(&request, &[], &[]).unwrap()[0]
+        .content
+        .contains("\"operation\""));
+    request.context_target = Some(context.path.clone());
+    let result = messages(&request, &[], &[context]).unwrap();
+    assert!(result[0].content.contains("markdown replace"));
+    assert!(!result[0].content.contains("\"operation\""));
+    request
+        .expected
+        .insert("large.c4".into(), "a".repeat(300_000));
+    assert!(messages(&request, &[], &[]).is_err());
+}
+
+#[test]
+fn likec4_conversations_follow_directory_identity_not_file_or_folder_names() {
+    use super::{chat_history::ChatHistory, model::DiagramChatExchange};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("model");
+    let storage = temp.path().join("history");
+    std::fs::create_dir(&dir).unwrap();
+    let history = ChatHistory::for_diagram(&storage, &dir).unwrap();
+    history
+        .append(DiagramChatExchange {
+            question: "Test".into(),
+            reply: "response".into(),
+            source: "{}".into(),
+            mode: DiagramChatMode::Ask,
+            interrupted: false,
+            context_paths: vec!["team.md".into()],
+            context_target: None,
+        })
+        .unwrap();
+    let moved = temp.path().join("renamed");
+    std::fs::rename(&dir, &moved).unwrap();
+    std::fs::create_dir(&dir).unwrap();
+    assert!(ChatHistory::for_diagram(&storage, &dir)
+        .unwrap()
+        .read()
+        .unwrap()
+        .is_empty());
+    let turns = ChatHistory::for_diagram(&storage, &moved)
+        .unwrap()
+        .read()
+        .unwrap();
+    assert_eq!(turns[0].question, "Test");
+    assert_eq!(
+        serde_json::to_value(&turns[0]).unwrap()["contextPaths"][0],
+        "team.md"
+    );
+}

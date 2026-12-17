@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-likec4-model"
+description = "Enables the read_likec4_model command without any pre-configured scope."
+commands.allow = ["read_likec4_model"]
+
+[[permission]]
+identifier = "deny-read-likec4-model"
+description = "Denies the read_likec4_model command without any pre-configured scope."
+commands.deny = ["read_likec4_model"]

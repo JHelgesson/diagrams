@@ -10,7 +10,7 @@
     getMermaidCompletions,
     type MermaidCompletionItem,
   } from "../mermaid-autocomplete";
-  import { SourceHighlighting } from "../mermaid-highlighting";
+  import { SourceHighlighting, type SourceLanguage } from "../mermaid-highlighting";
   import { MermaidLineNumbers } from "../mermaid-line-numbers";
   import { MermaidNodeHighlight, mermaidNodeHighlightKey } from "../mermaid-node-highlight";
   import type { SourceRange } from "../flowchart-source";
@@ -30,7 +30,7 @@
   }: {
     value: string;
     initialValue: string;
-    language?: "mermaid" | "markdown";
+    language?: SourceLanguage;
     onCursor?: (offset: number | undefined) => void;
     nodeNavigation?: Snippet;
   } = $props();
@@ -241,10 +241,10 @@
       autofocus: "end",
       editorProps: {
         attributes: {
-          "aria-label": language === "markdown" ? "Markdown source" : "Mermaid diagram source",
+          "aria-label": language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Mermaid diagram source",
           class: "mermaid-source",
         },
-        handleKeyDown: (_view, event) => language === "mermaid" && handleAutocompleteKeyDown(event),
+        handleKeyDown: (_view, event) => language !== "markdown" && handleAutocompleteKeyDown(event),
         handlePaste(view, event) {
           const text = event.clipboardData?.getData("text/plain");
           if (!text) return false;
@@ -283,7 +283,7 @@
   <Card.Header
     class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
   >
-    <Card.Title class="text-sm">{language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
+    <Card.Title class="text-sm">{language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
     <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
       {#if nodeNavigation}{@render nodeNavigation()}{/if}
       <Button variant="ghost" size="xs" class="rounded-md" onclick={resetDiagram}>

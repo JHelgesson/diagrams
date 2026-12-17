@@ -10,14 +10,18 @@ import {
 } from "@/api/projects";
 import {
   defaultDiagramExtension,
+  drawingExtension,
+  getDiagramDefinition,
   diagramHref,
 } from "@/features/diagrams/diagram-types";
 import { aiGenerationEnabled, settingsApi } from "@/api/settings";
 import { toast } from "svelte-sonner";
 import type { QuickAddResult } from "@/api/shell";
-import { isMarkdownFile } from "@/features/context/context-scope";
+import { ModelSession } from "@/features/likec4/session.svelte";
+import { containingModel, isLikeC4, isSource } from "@/features/likec4/files";
+import { isMarkdownFile, parentFolder } from "@/features/context/context-scope";
 import { createDiagram } from "./diagram-creation";
-import { EntryDialogState } from "./entry-dialog-state.svelte";
+import { EntryDialogState, type NewEntryKind } from "./entry-dialog-state.svelte";
 
 export class ProjectFilesController {
   tree = $state<TreeNode[]>([]);
@@ -34,6 +38,42 @@ export class ProjectFilesController {
   moveToTrashTarget = $state<TreeNode | null>(null);
   movingToTrash = $state(false);
   contextRules = $state<Record<string, ContextSelection>>({});
+  viewFolder = $state<string>();
+  private sessions = new Map<string, ModelSession>();
+
+  modelSession(config: string) {
+    let session = this.sessions.get(config);
+    if (!session) {
+      session = new ModelSession(this.projectName, config);
+      this.sessions.set(config, session);
+    }
+    return session;
+  }
+
+  chatWithModel = async (folder: string) => {
+    const config = containingModel(this.tree, folder);
+    if (!config) return;
+    this.modelSession(config.path).open = true;
+    if (this.activePath && isLikeC4(this.activePath) && containingModel(this.tree, this.activePath)?.path === config.path) {
+      await this.closeContextFile();
+    } else {
+      await this.openFile(config);
+    }
+  };
+
+  createView = async (folder: string, name: string, source: string) => {
+    if (!(await this.flushWorkspace())) throw new Error("Save the current document before adding a view.");
+    const config = containingModel(this.tree, folder);
+    if (!config) throw new Error("The model folder has moved.");
+    const file = await projectsApi.createEntry(this.projectName, folder, name + ".c4", "file", source);
+    this.selectedModelViews.set(parentFolder(config.path), name);
+    this.viewFolder = undefined;
+    await this.refreshTree();
+    await this.openFile(file);
+  };
+
+  pendingModelLine?: { path: string; line: number };
+  readonly selectedModelViews = new Map<string, string>();
   contextLoadError = $state("");
   contextEditor = $state<string>();
   contextFolder = $state<string>();
@@ -96,6 +136,8 @@ export class ProjectFilesController {
 
   openContextFile = async (path: string) => {
     if (path === this.contextEditor || !(await this.flushContext())) return;
+    if (this.activePath && (isLikeC4(this.activePath) || getDiagramDefinition(this.activePath)?.type === "excalidraw")
+      && !(await this.flushActiveDiagram())) return;
     this.contextEditor = path;
   };
 
@@ -109,7 +151,7 @@ export class ProjectFilesController {
     this.contextEditor = undefined;
   };
 
-  private flushWorkspace = async () => {
+  flushWorkspace = async () => {
     const [contextSaved, diagramSaved] = await Promise.all([this.flushContext(), this.flushActiveDiagram()]);
     return contextSaved && diagramSaved;
   };
@@ -131,6 +173,9 @@ export class ProjectFilesController {
         this.refreshContext(),
       ]);
       this.tree = tree;
+      for (const path of this.sessions.keys()) {
+        if (containingModel(tree, path)?.path !== path) this.sessions.delete(path);
+      }
     } catch (cause) {
       this.error = errorMessage(cause);
     } finally {
@@ -163,7 +208,7 @@ export class ProjectFilesController {
   };
 
   createContextFile = async (folder: string, name: string) => {
-    if (!(await this.flushContext())) throw new Error("Save or close the current Markdown file before creating a new one.");
+    if (!(await this.flushWorkspace())) throw new Error("Save the current document before creating a new one.");
     const file = await projectsApi.createContext(this.projectName, folder, name);
     this.contextCreateFolder = undefined;
     this.contextEditor = file.path;
@@ -215,10 +260,10 @@ export class ProjectFilesController {
       return;
     }
     if (!(await this.closeContextFile())) return;
-    if (this.activePath !== node.path) await goto(diagramHref(this.projectName, node.path));
+    if (this.activePath !== node.path && await this.flushActiveDiagram()) await goto(diagramHref(this.projectName, node.path));
   };
 
-  openCreateDialog = (parentPath: string, kind: EntryKind) => {
+  openCreateDialog = (parentPath: string, kind: NewEntryKind) => {
     this.dialog.openCreate(parentPath, kind);
   };
 
@@ -230,14 +275,25 @@ export class ProjectFilesController {
     this.dialog.busy = true;
     this.dialog.error = "";
     const markdown = this.dialog.target && isMarkdownFile(this.dialog.target.name);
-    const extension = markdown ? ".md" : defaultDiagramExtension;
-    const hasExtension = markdown ? isMarkdownFile(rawName) : rawName.toLowerCase().endsWith(extension);
+    const model = this.dialog.creation === "model";
+    const source = this.dialog.creation === "source" || (this.dialog.target?.kind === "file" && isSource(this.dialog.target.name));
+    const drawing = this.dialog.creation === "drawing" || (this.dialog.target?.kind === "file"
+      && getDiagramDefinition(this.dialog.target.name)?.type === "excalidraw");
+    const extension = source ? ".c4" : markdown ? ".md" : drawing ? drawingExtension : defaultDiagramExtension;
+    const hasExtension = source ? isSource(rawName) : markdown ? isMarkdownFile(rawName) : rawName.toLowerCase().endsWith(extension);
     const name = this.dialog.kind === "file" && !hasExtension ? rawName + extension : rawName;
 
     try {
       if (this.dialog.mode === "create") {
+        if ((model || this.dialog.kind === "file") && !(await this.flushWorkspace())) {
+          this.dialog.error = "Save the current document before creating another one.";
+          return;
+        }
         const { diagram: created, warning: generationWarning } =
-          this.dialog.kind === "file"
+          model ? {
+            diagram: await projectsApi.createLikeC4Model(this.projectName, this.dialog.parentPath, name),
+            warning: "",
+          } : this.dialog.kind === "file" && !drawing && !source
             ? await createDiagram(
                 this.projectName,
                 name,
@@ -261,6 +317,7 @@ export class ProjectFilesController {
                   this.dialog.parentPath,
                   name,
                   this.dialog.kind,
+                  drawing ? JSON.stringify({ type: "excalidraw", version: 2, source: "KumiDiagrams", elements: [], appState: {}, files: {} }) : undefined,
                 ),
                 warning: "",
               };
@@ -282,7 +339,10 @@ export class ProjectFilesController {
         const context = this.contextEditor;
         const affectsDiagram = this.containsPath(oldPath, kind, diagram);
         const affectsContext = this.containsPath(oldPath, kind, context);
-        if (affectsDiagram && !(await this.flushActiveDiagram())) return;
+        if (affectsDiagram && !(await this.flushActiveDiagram())) {
+          this.dialog.error = "Save the current document before renaming it.";
+          return;
+        }
         if ((affectsContext || affectsDiagram) && !(await this.flushContext())) {
           this.dialog.error = "Save or close the current Markdown file before renaming it.";
           return;

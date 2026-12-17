@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-likec4-chat-history"
+description = "Enables the likec4_chat_history command without any pre-configured scope."
+commands.allow = ["likec4_chat_history"]
+
+[[permission]]
+identifier = "deny-likec4-chat-history"
+description = "Denies the likec4_chat_history command without any pre-configured scope."
+commands.deny = ["likec4_chat_history"]

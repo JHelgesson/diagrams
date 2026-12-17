@@ -5,9 +5,9 @@ use super::{
         EntryKind, Project, ProjectDiagramConfig, RenameEntryRequest, TreeNode,
     },
     path_security::{
-        ensure_parent_contained, is_diagram_path, is_markdown_path, is_project_file,
-        reject_symlink_components, relative_path, validate_diagram_path, validate_name,
-        validate_relative_path,
+        ensure_parent_contained, is_diagram_path, is_drawing_path, is_likec4_config,
+        is_likec4_source, is_markdown_path, is_project_file, reject_symlink_components,
+        relative_path, validate_diagram_path, validate_name, validate_relative_path,
     },
 };
 use crate::features::settings::model::DiagramConfigOverrides;
@@ -43,6 +43,9 @@ pub struct ProjectService {
     root: PathBuf,
     move_entry_to_trash: Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>,
 }
+
+mod likec4;
+mod model_changes;
 
 impl ProjectService {
     pub fn new(root: PathBuf) -> Result<Self, ProjectError> {
@@ -119,8 +122,51 @@ impl ProjectService {
     }
 
     pub fn read_diagram(&self, project: &str, path: &str) -> Result<String, ProjectError> {
-        let file = self.diagram_file(project, path)?;
+        let file = self.visual_file(project, path)?;
         read_text_file(&file).map_err(|error| ProjectError::io("read diagram", error))
+    }
+
+    // Reading and snapshotting are shared. Mermaid generation and configuration
+    // continue to require a Mermaid file.
+    pub(crate) fn visual_file(&self, project: &str, path: &str) -> Result<PathBuf, ProjectError> {
+        if is_drawing_path(Path::new(path)) {
+            return self.existing_entry(&self.project_root(project)?, path, EntryKind::File);
+        }
+        self.diagram_file(project, path)
+    }
+
+    pub fn write_drawing(
+        &self,
+        project: &str,
+        path: &str,
+        expected: &str,
+        content: &str,
+    ) -> Result<(), ProjectError> {
+        if !is_drawing_path(Path::new(path)) {
+            return Err(ProjectError::invalid_path("Choose an .excalidraw file."));
+        }
+        let scene: serde_json::Value = serde_json::from_str(content)
+            .map_err(|_| ProjectError::new("invalidDrawing", "Invalid drawing JSON."))?;
+        if scene["type"] != "excalidraw" || !scene["elements"].is_array() {
+            return Err(ProjectError::new(
+                "invalidDrawing",
+                "Invalid Excalidraw scene.",
+            ));
+        }
+        let _lock = lock_project_write()?;
+        let file = self.visual_file(project, path)?;
+        let saved = read_text_file(&file).map_err(|e| ProjectError::io("read drawing", e))?;
+        if saved == content {
+            return Ok(());
+        }
+        if saved != expected {
+            return Err(ProjectError::new(
+                "drawingChanged",
+                "This drawing has changed on disk. Save a snapshot before reloading.",
+            ));
+        }
+        // Keep the file identity used by VersionHistory, including after renames.
+        write_text_file(&file, content).map_err(|e| ProjectError::io("save drawing", e))
     }
 
     pub fn write_diagram(
@@ -175,7 +221,11 @@ impl ProjectService {
         paths: Vec<String>,
     ) -> Result<Vec<ContextDocument>, ProjectError> {
         let root = self.project_root(project)?;
-        let diagram = self.diagram_file(project, diagram_path)?;
+        let diagram = if is_likec4_config(Path::new(diagram_path)) {
+            self.existing_entry(&root, diagram_path, EntryKind::File)?
+        } else {
+            self.diagram_file(project, diagram_path)?
+        };
         let folder = diagram
             .parent()
             .ok_or_else(|| ProjectError::invalid_path("The diagram folder is unavailable."))?;
@@ -220,7 +270,7 @@ impl ProjectService {
         let _lock = lock_project_write()?;
         let root = self.project_root(project)?;
         let mut config = self.read_diagram_config(&root)?;
-        let entry = self.create_entry(
+        let entry = self.create_entry_locked(
             project,
             CreateEntryRequest {
                 parent_path: folder.to_owned(),
@@ -333,13 +383,39 @@ impl ProjectService {
         project: &str,
         request: CreateEntryRequest,
     ) -> Result<TreeNode, ProjectError> {
+        let _lock = lock_project_write()?;
+        self.create_entry_locked(project, request)
+    }
+
+    fn create_entry_locked(
+        &self,
+        project: &str,
+        request: CreateEntryRequest,
+    ) -> Result<TreeNode, ProjectError> {
         validate_name(&request.name, request.kind)?;
         let project_root = self.project_root(project)?;
+        if request.kind == EntryKind::File && is_likec4_config(Path::new(&request.name)) {
+            return Err(ProjectError::invalid_name(
+                "Create a LikeC4 model to add a model configuration.",
+            ));
+        }
         let parent = if request.parent_path.is_empty() {
             project_root.clone()
         } else {
             self.existing_entry(&project_root, &request.parent_path, EntryKind::Folder)?
         };
+        if likec4::nearest_model(&project_root, &parent)?.is_some() {
+            if request.kind == EntryKind::File && !is_likec4_source(Path::new(&request.name)) {
+                return Err(ProjectError::invalid_path(
+                    "Only LikeC4 sources and folders can be created inside a model.",
+                ));
+            }
+            if matches!(request.name.as_str(), ".git" | "node_modules") {
+                return Err(ProjectError::invalid_name(
+                    "Choose a different name inside the model.",
+                ));
+            }
+        }
         let path = parent.join(&request.name);
         ensure_parent_contained(&project_root, &parent)?;
 
@@ -375,10 +451,15 @@ impl ProjectService {
         let project_root = self.project_root(project)?;
         let source = self.existing_entry(&project_root, &request.path, request.kind)?;
         if request.kind == EntryKind::File
-            && is_diagram_path(&source) != is_diagram_path(Path::new(&request.new_name))
+            && (!is_project_file(&source)
+                || is_likec4_config(&source)
+                || is_likec4_config(Path::new(&request.new_name))
+                || is_likec4_source(&source) != is_likec4_source(Path::new(&request.new_name))
+                || is_diagram_path(&source) != is_diagram_path(Path::new(&request.new_name))
+                || is_drawing_path(&source) != is_drawing_path(Path::new(&request.new_name)))
         {
             return Err(ProjectError::invalid_name(
-                "Keep the file's diagram or Markdown extension when renaming it.",
+                "Keep the file type when renaming it.",
             ));
         }
         let mut config = self.read_diagram_config(&project_root)?;
@@ -437,9 +518,9 @@ impl ProjectService {
         let mut config = self.read_diagram_config(&project_root)?;
         match kind {
             EntryKind::File => {
-                if !is_project_file(&entry) {
+                if !is_project_file(&entry) || is_likec4_config(&entry) {
                     return Err(ProjectError::invalid_path(
-                        "Only diagram and Markdown files can be moved to trash.",
+                        "Choose a project document or the entire model folder.",
                     ));
                 }
                 (self.move_entry_to_trash)(&entry)

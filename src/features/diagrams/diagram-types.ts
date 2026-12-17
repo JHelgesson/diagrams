@@ -1,4 +1,4 @@
-export type DiagramType = "mermaid";
+export type DiagramType = "mermaid" | "excalidraw";
 
 export interface DiagramDefinition {
   type: DiagramType;
@@ -6,12 +6,15 @@ export interface DiagramDefinition {
   extensions: readonly string[];
 }
 
+export const drawingExtension = ".excalidraw";
+
 const diagramDefinitions: readonly DiagramDefinition[] = [
   {
     type: "mermaid",
     label: "Mermaid",
     extensions: [".mmd"],
   },
+  { type: "excalidraw", label: "Excalidraw", extensions: [drawingExtension] },
 ];
 
 export const defaultDiagramExtension = diagramDefinitions[0].extensions[0];

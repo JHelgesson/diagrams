@@ -7,16 +7,19 @@
   import { NativeSelect } from "$lib/components/ui/native-select";
   import { Spinner } from "$lib/components/ui/spinner";
   import { Textarea } from "$lib/components/ui/textarea";
+  import type { NewEntryKind } from "../entry-dialog-state.svelte";
   import type { EntryKind } from "@/api/projects";
   import MermaidPreview from "@/features/diagrams/components/mermaid-preview.svelte";
   import { resolveDiagramConfig } from "@/features/diagrams/diagram-config";
-  import { defaultDiagramExtension } from "@/features/diagrams/diagram-types";
+  import { defaultDiagramExtension, drawingExtension } from "@/features/diagrams/diagram-types";
   import { mermaidTemplateGroups } from "@/features/diagrams/mermaid-templates";
 
   let {
     open = $bindable(false),
     mode,
     kind,
+    creation,
+    folder,
     initialName = "",
     busy = false,
     error = "",
@@ -27,6 +30,8 @@
     open: boolean;
     mode: "create" | "rename";
     kind: EntryKind;
+    creation?: NewEntryKind;
+    folder: string;
     initialName?: string;
     busy?: boolean;
     error?: string;
@@ -38,7 +43,10 @@
   let name = $state("");
   let description = $state("");
   let template = $state("");
-  let creatingDiagram = $derived(mode === "create" && kind === "file");
+  let creatingDiagram = $derived(creation === "file");
+  let drawing = $derived(creation === "drawing");
+  let model = $derived(creation === "model");
+  let source = $derived(creation === "source");
   const templates = mermaidTemplateGroups.flatMap(({ templates }) => templates);
   const previewConfig = resolveDiagramConfig();
   let starter = $derived(templates.find(({ label }) => label === template));
@@ -65,12 +73,18 @@
     escapeKeydownBehavior={busy ? "ignore" : "close"} interactOutsideBehavior={busy ? "ignore" : "close"} showCloseButton={!busy}>
     <Dialog.Header>
       <Dialog.Title>
-        {creatingDiagram ? "New diagram" : `${mode === "create" ? "Create" : "Rename"} ${kind}`}
+        {model ? "New LikeC4 model" : source ? "New LikeC4 source" : drawing ? "New Excalidraw drawing" : creatingDiagram ? "New diagram" : `${mode === "create" ? "Create" : "Rename"} ${kind}`}
       </Dialog.Title>
       <Dialog.Description>
-        {kind === "file"
+        {#if model}
+          Create a separate model folder in <strong>{folder}</strong> with a specification, a model and two starter views.
+        {:else if source}
+          Add a .c4 file in <strong>{folder}</strong> to the current model.
+        {:else}
+        {drawing ? "Create a blank canvas. Changes are saved automatically in the .excalidraw file." : kind === "file"
           ? creatingDiagram ? `Diagram files use the ${defaultDiagramExtension} extension.` : "Keep the file extension when changing its name."
           : "Folders can contain diagrams, Markdown files and other folders."}
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
 
@@ -80,7 +94,7 @@
           <Input
             bind:value={name}
             aria-label={`${kind} name`}
-            placeholder={kind === "file" ? `diagram${defaultDiagramExtension}` : "Folder name"}
+            placeholder={model ? "Architecture" : source ? "services.c4" : drawing ? `sketch${drawingExtension}` : kind === "file" ? `diagram${defaultDiagramExtension}` : "Folder name"}
             disabled={busy}
             autofocus
           />

@@ -442,3 +442,351 @@ fn creating_and_renaming_context_keeps_the_folder_selection() {
         .iter()
         .any(|entry| entry.name == "three.md"));
 }
+
+#[test]
+fn drawings_round_trip_in_subfolders_and_keep_history_across_writes_and_renames() {
+    use super::versions::{VersionHistory, VersionReason};
+    let (temp, service) = service();
+    let project = "Design";
+    service.create_project(project).unwrap();
+    let empty = r#"{"type":"excalidraw","version":2,"elements":[]}"#;
+    let edited = r#"{"type":"excalidraw","version":2,"elements":[{"type":"rectangle"}]}"#;
+    for (parent, name, kind, content) in [
+        ("", "UI", EntryKind::Folder, None),
+        (
+            "UI",
+            "Flow.EXCALIDRAW",
+            EntryKind::File,
+            Some(empty.to_string()),
+        ),
+    ] {
+        service
+            .create_entry(
+                project,
+                CreateEntryRequest {
+                    parent_path: parent.into(),
+                    name: name.into(),
+                    kind,
+                    content,
+                },
+            )
+            .unwrap();
+    }
+    let path = "UI/Flow.EXCALIDRAW";
+    assert_eq!(
+        service.list_project_tree(project).unwrap()[0].children[0].path,
+        path
+    );
+    assert_eq!(service.read_diagram(project, path).unwrap(), empty);
+    let history = |path| {
+        VersionHistory::new(
+            temp.path().join("snapshots"),
+            &service.visual_file(project, path).unwrap(),
+        )
+        .unwrap()
+    };
+    history(path)
+        .checkpoint(empty.into(), VersionReason::Manual)
+        .unwrap();
+    assert!(service.write_diagram(project, path, "graph LR").is_err());
+    assert!(service
+        .write_drawing(project, "diagram.mmd", empty, edited)
+        .is_err());
+    assert!(service.write_drawing(project, path, empty, "{}").is_err());
+    service.write_drawing(project, path, empty, edited).unwrap();
+    assert_eq!(
+        service
+            .write_drawing(project, path, empty, empty)
+            .unwrap_err()
+            .code,
+        "drawingChanged"
+    );
+    let rename = |name: &str| {
+        service.rename_entry(
+            project,
+            RenameEntryRequest {
+                path: path.into(),
+                new_name: name.into(),
+                kind: EntryKind::File,
+            },
+        )
+    };
+    assert!(rename("sketch.md").is_err());
+    assert!(rename("sketch.mmd").is_err());
+    let renamed = rename("sketch.excalidraw").unwrap();
+    assert_eq!(service.read_diagram(project, &renamed).unwrap(), edited);
+    assert_eq!(history(&renamed).read().unwrap()[0].source, empty);
+    service
+        .move_entry_to_trash(project, &renamed, EntryKind::File)
+        .unwrap();
+    assert!(service.list_project_tree(project).unwrap()[0]
+        .children
+        .is_empty());
+}
+
+#[test]
+fn likec4_models_use_the_nearest_config_and_exclude_sibling_and_nested_models() {
+    let (temp, service) = service();
+    let project = "Design";
+    service.create_project(project).unwrap();
+    let root = temp.path().join("projects/Design");
+    fs::create_dir(root.join("Work")).unwrap();
+    let first = service
+        .create_likec4_model(project, "Work", "Nuläge")
+        .unwrap();
+    let second = service
+        .create_likec4_model(project, "Work", "Målbild")
+        .unwrap();
+    assert!(service
+        .create_likec4_model(project, "Work/Nuläge/views", "Nested")
+        .is_err());
+    for name in ["outside.mmd", "notes.md", "canvas.excalidraw"] {
+        assert!(service
+            .create_entry(
+                project,
+                CreateEntryRequest {
+                    parent_path: "Work/Nuläge/views".into(),
+                    name: name.into(),
+                    kind: EntryKind::File,
+                    content: None
+                }
+            )
+            .is_err());
+    }
+    assert!(service
+        .create_context(project, "Work/Nuläge", "notes.md")
+        .is_err());
+    // Existing nested models imported from disk must still remain independent.
+    service
+        .create_likec4_model(project, "Work", "Alternative")
+        .unwrap();
+    fs::rename(
+        root.join("Work/Alternative"),
+        root.join("Work/Nuläge/Alternative"),
+    )
+    .unwrap();
+    assert_eq!(first.path, "Work/Nuläge/model.c4");
+    assert_eq!(
+        service
+            .create_likec4_model(project, "Work", "Nuläge")
+            .unwrap_err()
+            .code,
+        "alreadyExists"
+    );
+    fs::write(root.join("Work/Nuläge/views/notes.md"), "private").unwrap();
+    fs::write(root.join("Work/Nuläge/views/more.likec4"), "views {}").unwrap();
+    let docs = service
+        .read_likec4_model(project, "Work/Nuläge/views/internal.c4")
+        .unwrap();
+    assert_eq!(docs.len(), 6);
+    assert!(docs.iter().all(|d| d.path.starts_with("Work/Nuläge/")
+        && !d.path.contains("Alternative")
+        && !d.path.ends_with(".md")));
+    for path in [&second.path[..], "Work/Nuläge/Alternative/model.c4"] {
+        assert_eq!(service.read_likec4_model(project, path).unwrap().len(), 5);
+    }
+    let old = &docs.iter().find(|f| f.path == first.path).unwrap().source;
+    service
+        .write_likec4_file(project, &first.path, old, "model {}")
+        .unwrap();
+    assert_eq!(
+        service
+            .write_likec4_file(project, &first.path, old, "stale")
+            .unwrap_err()
+            .code,
+        "modelChanged"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(&first.path)).unwrap(),
+        "model {}"
+    );
+    assert!(service.read_likec4_model(project, "diagram.mmd").is_err());
+    assert!(service
+        .write_likec4_file(project, "Work/Nuläge/views/notes.md", "private", "changed")
+        .is_err());
+    assert!(service
+        .create_likec4_model(project, "../escape", "A")
+        .is_err());
+    assert!(service
+        .create_likec4_model(project, "Work", "../escape")
+        .is_err());
+    assert!(service
+        .rename_entry(
+            project,
+            RenameEntryRequest {
+                path: first.path.clone(),
+                new_name: "oops.md".into(),
+                kind: EntryKind::File
+            }
+        )
+        .is_err());
+    assert!(service
+        .move_entry_to_trash(project, "Work/Nuläge/likec4.config.json", EntryKind::File)
+        .is_err());
+    let renamed = service
+        .rename_entry(
+            project,
+            RenameEntryRequest {
+                path: "Work/Nuläge".into(),
+                new_name: "New".into(),
+                kind: EntryKind::Folder,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        service
+            .read_likec4_model(project, &format!("{renamed}/model.c4"))
+            .unwrap()
+            .len(),
+        6
+    );
+    service
+        .move_entry_to_trash(project, &renamed, EntryKind::Folder)
+        .unwrap();
+    assert!(root.join("Work/Målbild/model.c4").is_file());
+}
+
+#[test]
+fn likec4_models_can_be_created_at_the_root_and_loose_files_stay_separate() {
+    let (temp, service) = service();
+    service.create_project("Design").unwrap();
+    let root = temp.path().join("projects/Design");
+    fs::write(root.join("loose.c4"), "model {}").unwrap();
+    let file = service
+        .create_likec4_model("Design", "", "Architecture")
+        .unwrap();
+    assert_eq!(file.path, "Architecture/model.c4");
+    assert_eq!(
+        service
+            .read_likec4_model("Design", "loose.c4")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        service.list_project_tree("Design").unwrap()[0]
+            .children
+            .len(),
+        4
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("loose.c4"), root.join("Architecture/link.c4"))
+            .unwrap();
+        assert_eq!(
+            service
+                .read_likec4_model("Design", &file.path)
+                .unwrap()
+                .len(),
+            5
+        );
+        assert!(service
+            .read_likec4_model("Design", "Architecture/link.c4")
+            .is_err());
+    }
+}
+#[test]
+fn model_proposals_restore_and_guard_the_whole_model() {
+    use super::model::ModelEdit;
+    let (temp, svc) = service();
+    let config = "Arch/likec4.config.json";
+    let project = "Design";
+    svc.create_project(project).unwrap();
+    svc.create_likec4_model(project, "", "Arch").unwrap();
+    let storage = temp.path().join("snapshots");
+    let base = svc.model_sources(project, config).unwrap();
+    let mut next = base.clone();
+    next.insert("model.c4".into(), "model {}".into());
+    next.insert("systems/deep/new.c4".into(), "model {}".into());
+    let apply = |sources| {
+        svc.apply_model(
+            project,
+            config,
+            storage.clone(),
+            base.clone(),
+            ModelEdit::Proposal { sources },
+        )
+    };
+    for path in [
+        "../other.c4",
+        "/tmp/test.c4",
+        "views/a.md",
+        "a\\b.c4",
+        "likec4.config.json",
+        "node_modules/app.c4",
+    ] {
+        let mut bad = next.clone();
+        bad.insert(path.into(), "bad".into());
+        assert!(apply(bad).is_err());
+    }
+    let mut deleted = next.clone();
+    deleted.remove("model.c4");
+    assert!(apply(deleted).is_err());
+    let dir = temp.path().join("projects/Design/Arch");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(temp.path(), dir.join("external")).unwrap();
+        let mut bad = next.clone();
+        bad.insert("external/test.c4".into(), "bad".into());
+        assert!(apply(bad).is_err());
+    }
+    fs::create_dir(dir.join("nested")).unwrap();
+    fs::write(dir.join("nested/likec4.config.json"), "{}").unwrap();
+    let mut bad = next.clone();
+    bad.insert("nested/test.c4".into(), "bad".into());
+    assert!(apply(bad).is_err());
+    assert_eq!(svc.model_sources(project, config).unwrap(), base);
+    apply(next.clone()).unwrap();
+    assert_eq!(svc.model_sources(project, config).unwrap(), next);
+    assert_eq!(apply(next.clone()).unwrap_err().code, "modelChanged");
+    let versions = svc
+        .model_versions(project, config, storage.clone(), false)
+        .unwrap();
+    assert_eq!(versions.len(), 1);
+    fs::write(dir.join("notes.md"), "unrelated").unwrap();
+    fs::rename(&dir, dir.with_file_name("Moved")).unwrap();
+    let moved = "Moved/likec4.config.json";
+    svc.apply_model(
+        project,
+        moved,
+        storage.clone(),
+        next,
+        ModelEdit::Restore { id: versions[0].id },
+    )
+    .unwrap();
+    assert_eq!(svc.model_sources(project, moved).unwrap(), base);
+    assert_eq!(
+        svc.model_versions(project, moved, storage, true)
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        fs::read_to_string(dir.with_file_name("Moved").join("notes.md")).unwrap(),
+        "unrelated"
+    );
+}
+
+#[test]
+fn model_changes_roll_back_prior_writes_on_late_collision() {
+    use super::model::ModelEdit;
+    let (temp, svc) = service();
+    svc.create_project("Design").unwrap();
+    svc.create_likec4_model("Design", "", "Arch").unwrap();
+    let config = "Arch/likec4.config.json";
+    let base = svc.model_sources("Design", config).unwrap();
+    let mut sources = base.clone();
+    sources.insert("model.c4".into(), "changed".into());
+    sources.insert("z.c4".into(), "file".into());
+    sources.insert("z.c4/a.c4".into(), "blocked".into());
+    assert!(svc
+        .apply_model(
+            "Design",
+            config,
+            temp.path().join("history"),
+            base.clone(),
+            ModelEdit::Proposal { sources }
+        )
+        .is_err());
+    assert_eq!(svc.model_sources("Design", config).unwrap(), base);
+}
