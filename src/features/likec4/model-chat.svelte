@@ -95,7 +95,7 @@
 
   async function send(fix?: {turn: DiagramChatExchange; issue: string}) {
     if (busy) return;
-    const question = fix ? "Correct this model proposal: " + fix.turn.question : session.draft.trim();
+    const question = fix ? "Fix proposal" : session.draft.trim();
     if (!question || (!fix && session.mode === "context" && !selected.includes(target))) return;
     submitting = true;
     try {
@@ -104,7 +104,7 @@
       await session.send({
         question, activeFile, view, expected:sources, diagnostics,
         contextPaths:selected, contextTarget:target || undefined,
-        repair:fix ? JSON.stringify({proposal:fix.turn.reply,diagnostics:fix.issue}) : undefined,
+        repair: fix ? { proposal: fix.turn.reply, diagnostics: fix.issue } : undefined,
       });
     } catch (cause) { session.error = errorMessage(cause); }
     finally { submitting = false; }

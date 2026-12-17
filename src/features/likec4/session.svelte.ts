@@ -6,7 +6,8 @@ import type { Sources } from "./analysis";
 export type Mode = "ask" | "propose" | "context";
 export type ModelRequest = {
   question: string; activeFile: string; view: string; diagnostics: string; expected: Sources;
-  contextPaths: string[]; contextTarget?: string; repair?: string;
+  contextPaths: string[]; contextTarget?: string;
+  repair?: { proposal: string; diagnostics: string };
 };
 
 export class ModelSession {

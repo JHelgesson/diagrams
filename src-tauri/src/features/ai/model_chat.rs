@@ -4,6 +4,12 @@ use super::{
 };
 use crate::features::projects::model::{ContextDocument, ModelSources};
 
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct ModelRepair {
+    pub proposal: String,
+    pub diagnostics: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelQuestion {
@@ -14,7 +20,7 @@ pub struct ModelQuestion {
     pub diagnostics: String,
     pub context_paths: Vec<String>,
     pub context_target: Option<String>,
-    pub repair: Option<String>,
+    pub repair: Option<ModelRepair>,
     pub expected: ModelSources,
 }
 
@@ -26,6 +32,27 @@ const REPAIR: &str = "When a diagnostic reports an unexpected character in an id
 const EDIT: &str = r#"Propose one coherent model change. Return only a single JSON object in this format:
 {"summary":"Short explanation in the user's language","changes":[{"operation":"update","path":"model.c4","content":"complete updated source"},{"operation":"create","path":"views/example.c4","content":"entire new source"}]}
 Use model-relative paths with forward slashes. Only .c4, .likec4 and .like-c4 source files may change. Never delete or rename, change configuration or Markdown, or escape the model directory. Use update for existing and create for new files. Include each changed file once and omit unchanged files. Preserve existing unrelated content and comments. Supply complete text with correctly escaped newlines and quotes. No diffs, snippets, ellipses, or placeholders. Check references and view IDs across all files. If given a failed proposal and diagnostics, correct it against the current model and return the entire corrected proposal. If you need clarification, return an explanatory summary and an empty changes list."#;
+
+// Old clients prefixed the previous question on every retry. Work backwards
+// so the previous question is still intact when matching a chain of retries.
+pub fn display_history(mut turns: Vec<DiagramChatExchange>) -> Vec<DiagramChatExchange> {
+    for i in (1..turns.len()).rev() {
+        let turn = &turns[i];
+        if turn.mode != DiagramChatMode::Propose || turn.context_target.is_some() {
+            continue;
+        }
+        if let Some(previous) = turn.question.strip_prefix("Correct this model proposal: ") {
+            if turns[..i].iter().rev().any(|t| {
+                t.mode == DiagramChatMode::Propose
+                    && t.context_target.is_none()
+                    && t.question == previous
+            }) {
+                turns[i].question = "Fix proposal".into();
+            }
+        }
+    }
+    turns
+}
 
 pub fn messages(
     request: &ModelQuestion,
@@ -52,11 +79,19 @@ pub fn messages(
             system.push_str(&format!("\n{REPAIR}"));
         }
     }
+    // The failed proposal is supplied once in the workspace payload. Replaying
+    // the conversation can pull in unrelated requests and superseded attempts.
+    let history = if request.repair.is_some() {
+        system.push_str("\nRepair only the selected proposal using its diagnostics. Preserve the intended changes and the language of its summary.");
+        &[][..]
+    } else {
+        &history[history.len().saturating_sub(8)..]
+    };
     let mut result = vec![ChatMessage {
         role: ChatRole::System,
         content: format!("{system}\n{instruction}"),
     }];
-    for exchange in &history[history.len().saturating_sub(8)..] {
+    for exchange in history {
         let mode = if exchange.context_target.is_some() {
             "Edit context"
         } else if exchange.mode == DiagramChatMode::Propose {
@@ -100,6 +135,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repair_uses_only_the_selected_proposal_and_diagnostics_with_the_current_model() {
+        let history: Vec<DiagramChatExchange> = serde_json::from_value(serde_json::json!([
+            {"question":"Skapa en tjänst", "reply":"old attempt", "source":"{}", "mode":"propose"},
+            {"question":"Correct this model proposal: Skapa en tjänst", "reply":"selected attempt", "source":"{}", "mode":"propose"},
+            {"question":"Correct this model proposal: Correct this model proposal: Skapa en tjänst", "reply":"other attempt", "source":"{}", "mode":"propose"},
+            {"question":"Correct this model proposal: manually typed", "reply":"answer", "source":"{}", "mode":"propose"}
+        ])).unwrap();
+        let turns = display_history(history);
+        assert_eq!(turns[0].question, "Skapa en tjänst");
+        assert_eq!(turns[1].question, "Fix proposal");
+        assert_eq!(turns[2].question, "Fix proposal");
+        assert_eq!(
+            turns[3].question,
+            "Correct this model proposal: manually typed"
+        );
+
+        let request: ModelQuestion = serde_json::from_value(serde_json::json!({
+            "question":"Fix proposal","mode":"propose","activeFile":"model.c4","view":"internals",
+            "expected":{"model.c4":"model {}"},"diagnostics":"","contextPaths":[],
+            "repair":{"proposal":turns[1].reply,"diagnostics":"model.c4:68 · Invalid parent-child relationship"}
+        })).unwrap();
+        let result = messages(&request, &turns, &[]).unwrap();
+        assert_eq!(result.len(), 2);
+        let body = &result[1].content;
+        assert_eq!(body.matches("selected attempt").count(), 1);
+        assert!(body.contains("Invalid parent-child relationship"));
+        assert!(body.contains("model {}"));
+        for excluded in [
+            "Skapa en tjänst",
+            "Correct this model proposal:",
+            "other attempt",
+            "old attempt",
+        ] {
+            assert!(!body.contains(excluded));
+        }
+    }
+
+    #[test]
     fn swedish_labels_and_identifier_rules_are_scoped_to_likec4() {
         let mut request: ModelQuestion = serde_json::from_value(serde_json::json!({
             "question": "Lägg till en vårdcentral", "mode": "propose",
@@ -117,7 +190,10 @@ mod tests {
         assert!(initial[1].content.contains("Ärenden"));
         assert!(initial[1].content.contains("Lägg till en vårdcentral"));
 
-        request.repair = Some("model.c4:3 · unexpected character: ->å<-".into());
+        request.repair = Some(ModelRepair {
+            proposal: "model { vårdcentral = system 'Vårdcentral' }".into(),
+            diagnostics: "model.c4:3 · unexpected character: ->å<-".into(),
+        });
         assert!(prompt(&request).contains(REPAIR));
         request.repair = None;
         request.diagnostics = "unexpected character: ->ö<-".into();

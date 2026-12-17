@@ -250,7 +250,9 @@ pub fn likec4_chat_history(
     project: String,
     config: String,
 ) -> Result<Vec<DiagramChatExchange>, AiError> {
-    model_history(&app, &project, &config)?.read()
+    model_history(&app, &project, &config)?
+        .read()
+        .map(super::model_chat::display_history)
 }
 
 #[tauri::command]
@@ -292,16 +294,19 @@ pub async fn chat_about_likec4(
                 })
         })
         .transpose()?;
-    let messages = super::model_chat::messages(&request, &history.read()?, &context)?;
+    let turns = super::model_chat::display_history(history.read()?);
+    let messages = super::model_chat::messages(&request, &turns, &context)?;
     let reply = diagram_chat::send_messages(target, messages).await?;
-    history.append(DiagramChatExchange {
-        question: request.question,
-        reply: reply.text,
-        source: serde_json::to_string(&request.expected)
-            .map_err(|e| AiError::new("modelHistory", e.to_string()))?,
-        interrupted: reply.interrupted,
-        mode: request.mode,
-        context_paths: request.context_paths,
-        context_target: selected,
-    })
+    history
+        .append(DiagramChatExchange {
+            question: request.question,
+            reply: reply.text,
+            source: serde_json::to_string(&request.expected)
+                .map_err(|e| AiError::new("modelHistory", e.to_string()))?,
+            interrupted: reply.interrupted,
+            mode: request.mode,
+            context_paths: request.context_paths,
+            context_target: selected,
+        })
+        .map(super::model_chat::display_history)
 }

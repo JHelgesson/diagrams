@@ -312,7 +312,7 @@ fn likec4_messages_have_the_whole_model_scope_and_separate_edit_modes() {
     let mut request: ModelQuestion = serde_json::from_value(serde_json::json!({
         "question":"Add a queue","mode":"propose","activeFile":"model.c4","view":"internals",
         "expected":{"model.c4":"model {}","views/main.c4":"views {}","likec4.config.json":"{}"},
-        "diagnostics":"Missing queue","contextPaths":[context.path],"repair":"Bad proposal"
+        "diagnostics":"Missing queue","contextPaths":[context.path]
     }))
     .unwrap();
     let history = vec![DiagramChatExchange {
@@ -334,7 +334,6 @@ fn likec4_messages_have_the_whole_model_scope_and_separate_edit_modes() {
         "likec4.config.json",
         "Reference notes",
         "Missing queue",
-        "Bad proposal",
         "Add a queue",
     ] {
         assert!(result[3].content.contains(text));
