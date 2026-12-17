@@ -3,7 +3,11 @@
   import { onMount, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Boxes from "@lucide/svelte/icons/boxes";
+  import MessageSquare from "@lucide/svelte/icons/message-square";
+  import Scan from "@lucide/svelte/icons/scan";
   import { Button } from "$lib/components/ui/button";
+  import * as ContextMenu from "$lib/components/ui/context-menu";
+  import { openContextMenuFromKeyboard } from "$lib/components/ui/context-menu/open-from-keyboard";
   import { Handle, Pane, PaneGroup } from "$lib/components/ui/resizable";
   import { errorMessage, projectsApi, type ContextDocument, type SaveStatus } from "@/api/projects";
   import ContextEditor from "@/features/context/context-editor.svelte";
@@ -13,7 +17,7 @@
   import ModelChat from "./model-chat.svelte";
   import type { Sources } from "./analysis";
   import { isConfig, diagnosticMessage, diagnosticPath, modelRoot, modelSources } from "./files";
-  import type { ModelData, present } from "./preview";
+  import type { Camera, ModelData, present } from "./preview";
 
   let { projectName, path }: { projectName: string; path: string } = $props();
   const project = getProjectFilesContext();
@@ -32,6 +36,7 @@
   let saveError = $state("");
   let loadError = $state("");
   let previewError = $state("");
+  let diagnostics = $state("");
   let issue = $state<{ path: string; label: string; line: number }>();
   let editor = $state<ReturnType<typeof SourceEditor>>();
   let revision = $state(0);
@@ -40,6 +45,7 @@
   let views = $state.raw<{id: string; label: string}[]>([]);
   let selected = $state("");
   let preview: ReturnType<typeof present> | undefined;
+  let camera = $state.raw<Camera>();
   let worker: Worker;
   let sequence = 0;
   let request = 0;
@@ -106,6 +112,7 @@
   }
 
   function choose(id: string) {
+    if (selected !== id) camera = undefined;
     selected = id;
     project.selectedModelViews.set(folder, id);
     preview?.render(id);
@@ -126,12 +133,13 @@
     if (project.activePath !== target.path) project.pendingModelLine = undefined;
   }
 
-  type Result = { id: number; data?: ModelData; error?: string; file?: string; line?: number; total?: number };
+  type Result = { id: number; data?: ModelData; error?: string; file?: string; line?: number; diagnostics?: string };
 
   async function display(result: Result) {
     if (result.id !== sequence) return;
     try {
       issue = undefined;
+      diagnostics = result.diagnostics ?? "";
       if (!result.data) {
         const file = result.file && diagnosticPath(files, result.file);
         if (file && result.file && result.line) issue = { path: file, label: result.file, line: result.line };
@@ -141,7 +149,8 @@
       const { present } = await import("./preview");
       if (result.id !== sequence || !host) return;
       preview?.destroy();
-      preview = present(host, result.data, choose);
+      camera = undefined;
+      preview = present(host, result.data, choose, value => camera = value);
       views = preview.views;
       const preferred = project.selectedModelViews.get(folder) ?? "index";
       choose(views.find(v => v.id === preferred)?.id ?? views[0]?.id ?? "");
@@ -273,13 +282,28 @@
                 {#if views.length}<span class="text-muted-foreground block">Showing the last valid model.</span>{/if}
               </div>
             {/if}
-            <div class="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden" bind:this={host}></div>
+            <ContextMenu.Root>
+              <ContextMenu.Trigger disabled={!camera} class="relative isolate min-h-0 min-w-0 flex-1 overflow-hidden"
+                onkeydown={camera ? openContextMenuFromKeyboard : undefined}>
+                <div class="h-full w-full" bind:this={host}></div>
+              </ContextMenu.Trigger>
+              {#if camera}
+                <ContextMenu.Content class="workspace-menu">
+                  <ContextMenu.Label class="truncate">{views.find(view => view.id === selected)?.label ?? "LikeC4 preview"}</ContextMenu.Label>
+                  <ContextMenu.Item onSelect={() => camera?.fitView()}><Scan />Fit to view</ContextMenu.Item>
+                  {#if session}
+                    {@const current = session}
+                    <ContextMenu.Item onSelect={() => current.open = true}><MessageSquare />Chat with model</ContextMenu.Item>
+                  {/if}
+                </ContextMenu.Content>
+              {/if}
+            </ContextMenu.Root>
           </Pane>
         </PaneGroup>
       </Pane>
       {#if session}
         <ModelChat bind:this={chat} {session} {sources} {activeFile} view={selected} stacked={stacked.current}
-          diagnostics={issue ? issue.label + ":" + issue.line + " " + previewError : previewError}
+          diagnostics={busy ? "" : diagnostics || previewError}
           {flush} onApplied={applied} />
       {/if}
     </PaneGroup>

@@ -8,6 +8,15 @@ use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[tauri::command]
+pub fn print_markdown(window: tauri::WebviewWindow) -> Result<(), ExportError> {
+    #[cfg(target_os = "macos")]
+    let result = window.print();
+    #[cfg(not(target_os = "macos"))]
+    let result = window.eval("window.print()");
+    result.map_err(|error| ExportError::new("print_failed", error.to_string()))
+}
+
+#[tauri::command]
 pub async fn inspect_diagram_png(
     svg: String,
     options: PngOptions,

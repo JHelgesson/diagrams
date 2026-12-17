@@ -1,11 +1,19 @@
 <script lang="ts">
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
+  import ClipboardIcon from "@lucide/svelte/icons/clipboard";
+  import DownloadIcon from "@lucide/svelte/icons/download";
+  import LocateFixedIcon from "@lucide/svelte/icons/locate-fixed";
+  import MessageSquareIcon from "@lucide/svelte/icons/message-square";
+  import PencilIcon from "@lucide/svelte/icons/pencil";
+  import ScanIcon from "@lucide/svelte/icons/scan";
   import PanelLeftCloseIcon from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpenIcon from "@lucide/svelte/icons/panel-left-open";
   import { onMount, type Snippet } from "svelte";
   import * as Alert from "$lib/components/ui/alert";
   import { Button } from "$lib/components/ui/button";
   import * as Card from "$lib/components/ui/card";
+  import * as ContextMenu from "$lib/components/ui/context-menu";
+  import { openContextMenuFromKeyboard } from "$lib/components/ui/context-menu/open-from-keyboard";
   import { Spinner } from "$lib/components/ui/spinner";
   import * as Tooltip from "$lib/components/ui/tooltip";
   import SvgViewport from "$lib/components/svg-viewport.svelte";
@@ -32,6 +40,10 @@
     activeNodeId,
     changedNodeIds,
     nodeActions,
+    onCopyImage,
+    onExportImage,
+    onEditNodeLabel,
+    onAskNode,
   }: {
     source: string;
     editorHidden?: boolean;
@@ -48,11 +60,18 @@
     activeNodeId?: string;
     changedNodeIds?: ReadonlySet<string>;
     nodeActions?: Snippet;
+    onCopyImage?: () => void;
+    onExportImage?: () => void;
+    onEditNodeLabel?: (id: string) => void;
+    onAskNode?: (id: string, label?: string) => void;
   } = $props();
 
   let diagram = $state.raw<{ svg: string; source: string }>();
   let renderSequence = 0;
   let viewport = $state<ReturnType<typeof SvgViewport>>();
+  let contextNode = $state.raw<{ id: string; range: SourceRange; source: string }>();
+  let menuNode = $derived(contextNode?.source === source ? contextNode : undefined);
+  let menuLabel = $derived(menuNode && flowchartIndex?.index.nodes.get(menuNode.id)?.label);
   let isReady = $state(false);
 
   function nodeIdForElement(node: SVGElement) {
@@ -90,6 +109,13 @@
   function findInteractiveNode(target: Element) {
     const node = target.closest<SVGGElement>("g.node:not(.cluster)");
     return node && rangeForNode(node) ? node : null;
+  }
+
+  function prepareMenu(event: MouseEvent) {
+    const node = event.target instanceof Element ? findInteractiveNode(event.target) : null;
+    const id = node && nodeIdForElement(node);
+    const range = node && rangeForNode(node);
+    contextNode = id && range ? { id, range, source } : undefined;
   }
 
   onMount(() => {
@@ -200,7 +226,10 @@
         </Alert.Description>
       </Alert.Root>
     {:else if diagram}
-      <div class:opacity-50={isRendering} class="absolute inset-0 z-10 transition-opacity">
+      <ContextMenu.Root>
+      <ContextMenu.Trigger disabled={compact || !onToggleEditor}
+        class={["absolute inset-0 z-10 transition-opacity", isRendering && "opacity-50"]}
+        oncontextmenu={prepareMenu} onkeydown={onToggleEditor && !compact ? openContextMenuFromKeyboard : undefined}>
         <SvgViewport
           bind:this={viewport}
           svg={diagram.svg}
@@ -216,7 +245,36 @@
             if (range && id) onSourceReveal?.(range, source, id);
           }}
         />
-      </div>
+      </ContextMenu.Trigger>
+      {#if !compact && onToggleEditor}
+        <ContextMenu.Content class="workspace-menu">
+          <ContextMenu.Label title={menuNode?.id}>{menuNode?.id ?? "Mermaid preview"}</ContextMenu.Label>
+          {#if menuNode}
+            {@const node = menuNode}
+            <ContextMenu.Item onSelect={() => onSourceReveal?.(node.range, node.source, node.id)}>
+              <LocateFixedIcon />Go to source
+            </ContextMenu.Item>
+            {#if menuLabel && onEditNodeLabel}
+              <ContextMenu.Item onSelect={() => onEditNodeLabel?.(node.id)}><PencilIcon />Edit label…</ContextMenu.Item>
+            {/if}
+            {#if onAskNode}
+              <ContextMenu.Item onSelect={() => onAskNode?.(node.id, menuLabel?.text)}><MessageSquareIcon />Ask Chat about this node</ContextMenu.Item>
+            {/if}
+            <ContextMenu.Separator />
+          {/if}
+          <ContextMenu.Item onSelect={() => viewport?.fitView()}><ScanIcon />Fit to view</ContextMenu.Item>
+          {#if onCopyImage || onExportImage}
+            <ContextMenu.Separator />
+            {#if onCopyImage}
+              <ContextMenu.Item onSelect={onCopyImage}><ClipboardIcon />Copy image</ContextMenu.Item>
+            {/if}
+            {#if onExportImage}
+              <ContextMenu.Item onSelect={onExportImage}><DownloadIcon />Export PNG…</ContextMenu.Item>
+            {/if}
+          {/if}
+        </ContextMenu.Content>
+      {/if}
+      </ContextMenu.Root>
     {:else}
       <div class="text-muted-foreground z-10 flex items-center gap-2 text-xs">
         <Spinner class="size-3.5" />

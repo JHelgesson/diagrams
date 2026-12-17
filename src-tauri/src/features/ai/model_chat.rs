@@ -28,7 +28,35 @@ const SYSTEM: &str = "You are an architecture assistant for one complete LikeC4 
 const IDENTIFIERS: &str = r#"When writing LikeC4 code, use ASCII identifiers. For each new identifier (element, kind, relationship, tag or view ID), use a letter followed by letters, digits or underscores: [A-Za-z][A-Za-z0-9_]*. For Swedish names map å/ä to a, ö to o and their uppercase equivalents. Keep the original Swedish spelling in quoted labels, titles, descriptions, relationship text, comments and explanations.
 Example, if the model defines the system kind: vardcentral = system 'Vårdcentral'. Refer to it as vardcentral, including in qualified paths and view selectors.
 Before replying, check every declaration and reference across files. Preserve existing valid IDs exactly."#;
+const C4_VIEWS: &str = r#"Read the specification blocks across the current model files. Use the exact declared element kinds, relationship kinds and tags. Where the starter kinds are available, use person for actors, system for the system in focus, externalSystem for external systems, webApp, mobileApp, service and database for containers, and apiAdapter, useCase, port and adapter for service internals. Use the closest appropriate declared kind in a custom specification. Add kinds only when the user asks to extend the specification. If no declared kind fits, ask before adding one. Use the declared styles and notation by default.
+Build C1 and C2 as views of the same model. Keep the actual elements and relationships in model blocks. Define each interaction once, at the appropriate level of detail, and let LikeC4 roll up those relationships in broader views. C1 shows the system in focus, its users and external systems. C2 is scoped to the system in focus and shows its applications, services and data stores with relevant external neighbors. When asked for both levels, reuse the existing C1 and C2 views where present. Preserve their IDs and scope unless the user requests changes. For missing views, use view index for C1 and a scoped view such as view c2 of app for C2, using the model's real system ID.
+Suggest or add a new C3 view only when the user asks to show the internal structure of a specific service. Scope it to the service's qualified ID, as in view c3_api of app.api, and show its internal elements and relevant dependencies. If the service is ambiguous, ask which one. Keep existing view definitions for ordinary model edits when the projections already show the change."#;
+const SYNTAX: &str = r#"Write LikeC4 DSL. Follow the syntax already used in the model. For example, given the declared kinds person, system, service and database:
+model {
+  user = person 'User'
+  app = system 'Application' {
+    api = service 'API'
+    store = database 'Storage'
+  }
+  user -> app.api 'Calls'
+  app.api -> app.store 'Writes'
+}
+views {
+  view index {
+    title 'C1 · System context'
+    include *
+  }
+  view c2 of app {
+    title 'C2 · Containers'
+    include *
+  }
+}
+Use this example only for syntax. Follow the current model's specification, names and conventions. Use one statement per line, balanced braces, straight quotes and LikeC4 arrows.
+Before returning code, resolve both endpoints of every relationship to existing or newly declared elements using their full paths. Check every view selector and scope, and keep view IDs unique across files.
+Nesting already expresses containment. Never draw a model relationship from an ancestor to a descendant, in reverse, or to itself. For instance, app and app.api cannot be linked in either direction. A call from user to app.api or between siblings app.api and app.store is valid. Check implied endpoints inside nested blocks too.
+Use only interactions supported by the request, context or existing model. Check the direction from initiator to recipient. Do not invent dependencies to connect all elements. Ask for clarification if an essential endpoint or direction is ambiguous."#;
 const REPAIR: &str = "When a diagnostic reports an unexpected character in an identifier, correct that identifier consistently in its declaration and every reference, including other files and views. Include all affected files in the proposal. Preserve quoted text and avoid global character replacements.";
+const FINAL_CHECK: &str = "\n\nLikeC4 output check: use declared kinds and ASCII IDs. Keep Swedish labels in quotes. Use the same model for C1 and C2. Add a C3 view only for requested service detail. Return one JSON proposal.";
 const EDIT: &str = r#"Propose one coherent model change. Return only a single JSON object in this format:
 {"summary":"Short explanation in the user's language","changes":[{"operation":"update","path":"model.c4","content":"complete updated source"},{"operation":"create","path":"views/example.c4","content":"entire new source"}]}
 Use model-relative paths with forward slashes. Only .c4, .likec4 and .like-c4 source files may change. Never delete or rename, change configuration or Markdown, or escape the model directory. Use update for existing and create for new files. Include each changed file once and omit unchanged files. Preserve existing unrelated content and comments. Supply complete text with correctly escaped newlines and quotes. No diffs, snippets, ellipses, or placeholders. Check references and view IDs across all files. If given a failed proposal and diagnostics, correct it against the current model and return the entire corrected proposal. If you need clarification, return an explanatory summary and an empty changes list."#;
@@ -54,6 +82,38 @@ pub fn display_history(mut turns: Vec<DiagramChatExchange>) -> Vec<DiagramChatEx
     turns
 }
 
+fn proposal_json(reply: &str) -> Option<serde_json::Value> {
+    let text = reply.trim();
+    let text = text
+        .strip_prefix("```json")
+        .or_else(|| text.strip_prefix("```"))
+        .and_then(|body| body.strip_suffix("```"))
+        .unwrap_or(text);
+    serde_json::from_str(text).ok()
+}
+
+// Old proposals can contain rejected IDs and whole stale copies of the model.
+// Keep the intent for follow-up questions without teaching those spellings again.
+fn history_reply(exchange: &DiagramChatExchange) -> String {
+    if exchange.mode != DiagramChatMode::Propose || exchange.context_target.is_some() {
+        return exchange.reply.clone();
+    }
+    let Some(proposal) = proposal_json(&exchange.reply) else {
+        return "[Unparsed model proposal omitted]".into();
+    };
+    let files: Vec<_> = proposal["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|change| change["path"].as_str())
+        .collect();
+    serde_json::json!({
+        "previousProposalSummary": proposal["summary"].as_str().unwrap_or_default(),
+        "proposedFiles": files,
+    })
+    .to_string()
+}
+
 pub fn messages(
     request: &ModelQuestion,
     history: &[DiagramChatExchange],
@@ -74,7 +134,7 @@ pub fn messages(
     };
     let mut system = SYSTEM.to_owned();
     if request.context_target.is_none() {
-        system.push_str(&format!("\n{IDENTIFIERS}"));
+        system.push_str(&format!("\n{C4_VIEWS}\n{IDENTIFIERS}\n{SYNTAX}"));
         if request.repair.is_some() || request.diagnostics.contains("unexpected character") {
             system.push_str(&format!("\n{REPAIR}"));
         }
@@ -82,7 +142,7 @@ pub fn messages(
     // The failed proposal is supplied once in the workspace payload. Replaying
     // the conversation can pull in unrelated requests and superseded attempts.
     let history = if request.repair.is_some() {
-        system.push_str("\nRepair only the selected proposal using its diagnostics. Preserve the intended changes and the language of its summary.");
+        system.push_str("\nRepair only the selected proposal. Address all reported errors in one pass, fixing syntax before resolving references. For 'Invalid parent-child relationship', remove redundant containment arrows. If a real interaction was intended, connect the actual participants using the model hierarchy and supplied evidence. Reversing the arrow will not fix containment. Preserve valid changes and the language of the summary.");
         &[][..]
     } else {
         &history[history.len().saturating_sub(8)..]
@@ -105,18 +165,26 @@ pub fn messages(
         });
         result.push(ChatMessage {
             role: ChatRole::Assistant,
-            content: exchange.reply.clone(),
+            content: history_reply(exchange),
         });
     }
     let payload = serde_json::json!({
         "modelFiles": request.expected,"activeFile":request.active_file,"activeView":request.view,
         "diagnostics":request.diagnostics,"markdownReferences":context,"editableMarkdownTarget":request.context_target,
-        "failedProposalAndErrors":request.repair
+        "failedProposalAndErrors":request.repair.as_ref().map(|repair| serde_json::json!({
+            "proposal": proposal_json(&repair.proposal).unwrap_or_else(|| repair.proposal.clone().into()),
+            "diagnostics": repair.diagnostics
+        }))
     });
+    let check = if request.mode == DiagramChatMode::Propose && request.context_target.is_none() {
+        FINAL_CHECK
+    } else {
+        ""
+    };
     result.push(ChatMessage {
         role: ChatRole::User,
         content: format!(
-            "Workspace (JSON):\n{payload}\n\nUser request:\n{}",
+            "Workspace (JSON):\n{payload}\n\nUser request:\n{}{check}",
             request.question
         ),
     });
@@ -159,6 +227,9 @@ mod tests {
         let result = messages(&request, &turns, &[]).unwrap();
         assert_eq!(result.len(), 2);
         let body = &result[1].content;
+        assert!(result[0]
+            .content
+            .contains("remove redundant containment arrows"));
         assert_eq!(body.matches("selected attempt").count(), 1);
         assert!(body.contains("Invalid parent-child relationship"));
         assert!(body.contains("model {}"));
@@ -183,6 +254,8 @@ mod tests {
         .unwrap();
         let prompt = |q: &ModelQuestion| messages(q, &[], &[]).unwrap().remove(0).content;
         let initial = messages(&request, &[], &[]).unwrap();
+        assert!(initial[0].content.contains(C4_VIEWS));
+        assert!(initial[0].content.contains(SYNTAX));
         assert!(initial[0]
             .content
             .contains("vardcentral = system 'Vårdcentral'"));
@@ -200,8 +273,11 @@ mod tests {
         assert!(prompt(&request).contains(REPAIR));
         request.mode = DiagramChatMode::Ask;
         assert!(prompt(&request).contains(IDENTIFIERS));
+        assert!(prompt(&request).contains(C4_VIEWS));
         request.context_target = Some("notes.md".into());
         let markdown = prompt(&request);
+        assert!(!markdown.contains(C4_VIEWS));
+        assert!(!markdown.contains(SYNTAX));
         assert!(!markdown.contains(IDENTIFIERS));
         assert!(!markdown.contains(REPAIR));
     }

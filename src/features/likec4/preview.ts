@@ -16,7 +16,11 @@ class PreviewBoundary extends Component<{ children?: ReactNode }, { error?: stri
 }
 
 type Viewport = { x: number; y: number; zoom: number };
-export type Camera = { getViewport(): Viewport; setViewport(viewport: Viewport): Promise<boolean> };
+export type Camera = {
+  getViewport(): Viewport;
+  setViewport(viewport: Viewport): Promise<boolean>;
+  fitView(): Promise<boolean>;
+};
 
 export function present(host: HTMLElement, data: ModelData, onNavigate: (id: string) => void, ready?: (camera: Camera) => void) {
   const model = LikeC4Model.create(data);

@@ -49,25 +49,7 @@
 </script>
 
 <Sidebar.Provider class="h-svh max-h-svh overflow-hidden" style="--sidebar-width: {sidebarWidth}px;">
-  <ProjectSidebar
-    {projectName}
-    tree={project.tree}
-    activePath={project.contextEditor ?? project.activePath}
-    loading={project.loading}
-    projects={project.projects}
-    loadingProjects={project.loadingProjects}
-    onselect={project.openFile}
-    oncontext={(folder) => (project.contextFolder = folder)}
-    onnewcontext={(folder) => (project.contextCreateFolder = folder)}
-    oncreate={project.openCreateDialog}
-    onrename={project.openRenameDialog}
-    onmovetotrash={project.openMoveToTrashDialog}
-    onrefresh={project.refreshTree}
-    onrefreshprojects={project.refreshProjects}
-    onopenproject={project.openProject}
-    onnewproject={project.openProjectDialog}
-    onsettings={project.openSettings}
-  />
+  <ProjectSidebar activePath={project.contextEditor ?? project.activePath} />
   <SidebarResizer bind:width={sidebarWidth} />
   <Sidebar.Inset class="h-full min-h-0 min-w-0 max-h-svh overflow-hidden">
     {@render children()}

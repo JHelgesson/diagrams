@@ -7,6 +7,7 @@
     "core:default",
     "project-files",
     "dialog:allow-save",
+    "clipboard-manager:allow-write-text",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }]

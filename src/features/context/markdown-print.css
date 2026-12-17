@@ -1,0 +1,91 @@
+.markdown-print-document {
+  display: none;
+}
+
+.markdown-sketch {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.75rem auto;
+}
+
+.markdown-sketch-status {
+  display: block;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.35rem;
+  font-size: 0.85em;
+}
+
+@page {
+  size: A4;
+  margin: 17mm;
+}
+
+@media print {
+  html:has(body.printing-markdown),
+  body.printing-markdown {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    color: #17212b !important;
+    color-scheme: light;
+  }
+
+  body.printing-markdown > :not(.markdown-print-document) {
+    display: none !important;
+  }
+
+  body.printing-markdown > .markdown-print-document {
+    display: block !important;
+    font: 11pt/1.5 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .markdown-print-document :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1em 0 0.35em;
+    font-weight: 650;
+    line-height: 1.2;
+    break-after: avoid;
+  }
+
+  .markdown-print-document h1 { font-size: 25pt; }
+  .markdown-print-document h2 { font-size: 17pt; }
+  .markdown-print-document h3 { font-size: 13pt; }
+  .markdown-print-document > :first-child { margin-top: 0; }
+
+  .markdown-print-document :is(p, pre, blockquote, ul, ol, table) {
+    margin: 0.65em 0 0.95em;
+    orphans: 3;
+    widows: 3;
+  }
+
+  .markdown-print-document :is(ul, ol) { padding-inline-start: 1.5em; }
+  .markdown-print-document ul { list-style-type: disc; }
+  .markdown-print-document ol { list-style-type: decimal; }
+  .markdown-print-document a { color: #154e78; text-decoration: underline; }
+
+  .markdown-print-document :is(pre, blockquote) {
+    padding: 0.45em 0.85em;
+    background: #f2f5f7;
+  }
+  .markdown-print-document pre { white-space: pre-wrap; }
+  .markdown-print-document blockquote { border-inline-start: 2pt solid #8698a6; }
+  .markdown-print-document table { width: 100%; border-collapse: collapse; }
+  .markdown-print-document tr { break-inside: avoid; }
+  .markdown-print-document th { background: #edf2f5; font-weight: 650; }
+  .markdown-print-document :is(td, th) { padding: 0.35em 0.55em; border: 0.5pt solid #b4c0c9; }
+
+  .markdown-print-document .markdown-sketch {
+    width: auto;
+    max-height: 170mm;
+    break-inside: avoid;
+  }
+
+  .markdown-print-document .markdown-sketch-status { break-inside: avoid; }
+}

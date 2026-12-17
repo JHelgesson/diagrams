@@ -17,13 +17,33 @@
   let sources: Sources;
   let prefix = "";
   let name = $state("");
-  let type = $state("overview");
+  let type = $state<"overview" | "scoped" | "c3">("overview");
   let element = $state("");
   let saving = $state(false);
   let error = $state("");
-  let id = $derived(name.trim().replace(/\.c4$/i, ""));
-  let source = $derived("views {\n  view " + id + (type === "scoped" ? " of " + element : "") +
-    " {\n    title '" + id + "'\n    include *\n  }\n}\n");
+  let services = $derived(model?.elements?.filter(item => item.kind === "service") ?? []);
+  let available = $derived(type === "c3" ? services : model?.elements ?? []);
+  let selected = $derived(available.find(item => item.id === element) ?? available[0]);
+  let suggestedId = $derived(type === "c3" && selected ? "c3-" + selected.id.replaceAll(".", "-") : "");
+  let id = $derived(name.trim().replace(/\.c4$/i, "") || suggestedId);
+  let scope = $derived(type === "overview" ? "" : selected?.id);
+  let source = $derived.by(() => {
+    if (!id || scope === undefined) return "";
+    const header = scope ? `view ${id} of ${scope}` : `view ${id}`;
+    const label = selected?.label || selected?.id || id;
+    const title = type === "c3" ? "C3 · " + label.replace(/\s+/g, " ").trim() : id;
+    return [
+      "views {",
+      "  " + header + " {",
+      "    title " + JSON.stringify(title),
+      ...(type === "c3" ? ["    order 3"] : []),
+      "    include *",
+      ...(type === "c3" ? ["    autoLayout TopBottom"] : []),
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+  });
 
   onMount(() => {
     void load();
@@ -39,14 +59,13 @@
       prefix = folder.slice(modelRoot(files).length).replace(/^\//, "");
       if (prefix) prefix += "/";
       model = await analyze(sources,controller.signal);
-      element = model.elements?.[0] ?? "";
       error = model.error ?? "";
     } catch (cause) { error = errorMessage(cause); }
   }
 
   async function create(event: SubmitEvent) {
     event.preventDefault();
-    if (saving || !model?.data) return;
+    if (saving || !model?.data || !source) return;
     if (!/^[a-zA-Z_][\w-]*$/.test(id)) { error = "Use an identifier such as serviceOverview."; return; }
     const file = prefix + id + ".c4";
     if (Object.hasOwn(sources,file) || model.views?.some(v => v.id === id)) { error = "This view ID or file already exists."; return; }
@@ -67,25 +86,26 @@
       <Dialog.Description>Create a view in {folder || project.projectName}.</Dialog.Description>
     </Dialog.Header>
     <form class="grid gap-3" onsubmit={create}>
-      <Label for="view-id">View ID and filename</Label>
-      <Input id="view-id" placeholder="serviceOverview" bind:value={name} disabled={saving} />
       <Label for="view-type">View type</Label>
       <NativeSelect id="view-type" bind:value={type} disabled={saving}>
         <option value="overview">System landscape</option>
         <option value="scoped" disabled={!model?.elements?.length}>Element details</option>
+        <option value="c3" disabled={!services.length}>C3 · Service components</option>
       </NativeSelect>
-      {#if type === "scoped"}
-        <Label for="view-element">Element</Label>
-        <NativeSelect id="view-element" bind:value={element} disabled={saving}>
-          {#each model?.elements ?? [] as item}<option value={item}>{item}</option>{/each}
+      {#if type !== "overview"}
+        <Label for="view-element">{type === "c3" ? "Service" : "Element"}</Label>
+        <NativeSelect id="view-element" value={selected?.id ?? ""} onchange={event => element = event.currentTarget.value} disabled={saving}>
+          {#each available as item}<option value={item.id}>{item.label ? item.label + " · " : ""}{item.id}</option>{/each}
         </NativeSelect>
       {/if}
+      <Label for="view-id">View ID and filename</Label>
+      <Input id="view-id" placeholder={suggestedId || "serviceOverview"} bind:value={name} disabled={saving} />
       {#if error}<p class="text-destructive text-xs" role="alert">{error}</p>
       {:else if !model}<p class="text-muted-foreground text-xs">Reading model…</p>
-      {:else if id}<pre class="bg-muted overflow-auto rounded-md p-3 text-xs">{source}</pre>{/if}
+      {:else if source}<pre class="bg-muted overflow-auto rounded-md p-3 text-xs">{source}</pre>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" disabled={saving} onclick={() => project.viewFolder = undefined}>Cancel</Button>
-        <Button type="submit" disabled={!model?.data || !id || saving}>{saving ? "Checking…" : "Create view"}</Button>
+        <Button type="submit" disabled={!model?.data || !source || saving}>{saving ? "Checking…" : "Create view"}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

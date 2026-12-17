@@ -10,20 +10,24 @@ function escapeHtml(text: string) {
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-const markdown = new Marked({
-  gfm: true,
-  breaks: true,
-  renderer: {
-    html: ({ text }) => escapeHtml(text),
-    image: ({ text }) => escapeHtml(text),
-    link({ href, tokens }) {
-      const label = this.parser.parseInline(tokens);
-      return webUrl.test(href)
-        ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
-        : label;
+function createMarkdown(renderImage?: (image: Tokens.Image) => string | undefined) {
+  return new Marked({
+    gfm: true,
+    breaks: true,
+    renderer: {
+      html: ({ text }) => escapeHtml(text),
+      image: (image) => renderImage?.(image) ?? escapeHtml(image.text),
+      link({ href, tokens }) {
+        const label = this.parser.parseInline(tokens);
+        return webUrl.test(href)
+          ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+          : label;
+      },
     },
-  },
-});
+  });
+}
+
+const markdown = createMarkdown();
 
 function isMermaidBlock(token: Token): token is Tokens.Code {
   return token.type === "code" && /^(?:mermaid|mmd)(?:\s|$)/i.test(token.lang ?? "");
@@ -49,14 +53,15 @@ function canReview(block: Tokens.Code) {
   return Boolean(block.text.trim()) && isClosedFence(block) && !hasOmissions(block.text);
 }
 
-function renderMarkdown(tokens: Token[]) {
-  return DOMPurify.sanitize(markdown.parser(tokens), {
+function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = false) {
+  return DOMPurify.sanitize(parser.parser(tokens), {
     ALLOWED_TAGS: [
       "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "input",
       "li", "ol", "p", "pre", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
     ],
-    ALLOWED_ATTR: ["href", ...nonUrlAttributes],
-    ADD_URI_SAFE_ATTR: nonUrlAttributes,
+    ADD_TAGS: includeSketches ? ["span"] : [],
+    ALLOWED_ATTR: ["href", ...nonUrlAttributes, ...(includeSketches ? ["data-sketch"] : [])],
+    ADD_URI_SAFE_ATTR: [...nonUrlAttributes, ...(includeSketches ? ["data-sketch"] : [])],
     ALLOWED_URI_REGEXP: webUrl,
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
@@ -65,6 +70,14 @@ function renderMarkdown(tokens: Token[]) {
 
 export function renderMarkdownPreview(content: string) {
   return renderMarkdown(markdown.lexer(content));
+}
+
+export function renderMarkdownSketches(content: string, register: (image: Tokens.Image) => number | undefined) {
+  const parser = createMarkdown((image) => {
+    const index = register(image);
+    return index === undefined ? undefined : `<span data-sketch="${index}"></span>`;
+  });
+  return renderMarkdown(parser.lexer(content), parser, true);
 }
 
 function isContextReplacement(token: Token): token is Tokens.Code {

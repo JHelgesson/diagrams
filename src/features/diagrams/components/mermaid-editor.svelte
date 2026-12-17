@@ -27,12 +27,14 @@
     language = "mermaid",
     onCursor,
     nodeNavigation,
+    sourceActions,
   }: {
     value: string;
     initialValue: string;
     language?: SourceLanguage;
     onCursor?: (offset: number | undefined) => void;
     nodeNavigation?: Snippet;
+    sourceActions?: Snippet;
   } = $props();
 
   let editorElement: HTMLDivElement;
@@ -57,6 +59,16 @@
   export function replaceSource(source: string) {
     closeAutocomplete();
     return setEditorContent(source);
+  }
+
+  export function insertSourceBlock(block: string) {
+    if (!editor || editor.isDestroyed) return;
+    const { doc, selection, tr } = editor.state;
+    const before = doc.textBetween(0, selection.from);
+    const after = doc.textBetween(selection.to, doc.content.size);
+    const prefix = before ? "\n".repeat(Math.max(0, 2 - (before.match(/\n*$/)?.[0].length ?? 0))) : "";
+    const suffix = after ? "\n".repeat(Math.max(0, 2 - (after.match(/^\n*/)?.[0].length ?? 0))) : "\n";
+    editor.view.dispatch(tr.insertText(prefix + block + suffix).scrollIntoView());
   }
 
   export function highlightSource(range: SourceRange | null) {
@@ -286,6 +298,7 @@
     <Card.Title class="text-sm">{language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
     <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
       {#if nodeNavigation}{@render nodeNavigation()}{/if}
+      {@render sourceActions?.()}
       <Button variant="ghost" size="xs" class="rounded-md" onclick={resetDiagram}>
         <RotateCcwIcon data-icon="inline-start" />
         Reset

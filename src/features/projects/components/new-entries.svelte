@@ -9,26 +9,33 @@
   import FileText from "@lucide/svelte/icons/file-text";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import * as ContextMenu from "$lib/components/ui/context-menu";
   import type { NewEntryKind } from "../entry-dialog-state.svelte";
 
-  let { folder, inModel = false, oncreate, onnewcontext }: {
+  let { folder, inModel = false, contextual = false, oncreate, onnewcontext }: {
     folder: string;
     inModel?: boolean;
+    contextual?: boolean;
     oncreate: (folder: string, kind: NewEntryKind) => void;
     onnewcontext: (folder: string) => void;
   } = $props();
   const project = getProjectFilesContext();
+  const Item = $derived(contextual ? ContextMenu.Item : DropdownMenu.Item);
+  const Separator = $derived(contextual ? ContextMenu.Separator : DropdownMenu.Separator);
 </script>
 
 {#if inModel}
-  <DropdownMenu.Item onclick={() => oncreate(folder, "source")}><FileCode />LikeC4 source</DropdownMenu.Item>
-  <DropdownMenu.Item onclick={() => project.viewFolder = folder}><Layers />New view</DropdownMenu.Item>
-  <DropdownMenu.Item onclick={() => project.chatWithModel(folder)}><MessageSquare />Chat with model</DropdownMenu.Item>
+  <Item onSelect={() => oncreate(folder, "source")}><FileCode />LikeC4 source</Item>
+  <Item onSelect={() => project.viewFolder = folder}><Layers />New view</Item>
 {:else}
-  <DropdownMenu.Item onclick={() => oncreate(folder, "file")}><Network />Mermaid diagram</DropdownMenu.Item>
-  <DropdownMenu.Item onclick={() => oncreate(folder, "drawing")}><Pencil />Excalidraw drawing</DropdownMenu.Item>
-  <DropdownMenu.Item onclick={() => onnewcontext(folder)}><FileText />Markdown context</DropdownMenu.Item>
-  <DropdownMenu.Item onclick={() => oncreate(folder, "model")}><Boxes />LikeC4 model</DropdownMenu.Item>
+  <Item onSelect={() => oncreate(folder, "file")}><Network />Mermaid diagram</Item>
+  <Item onSelect={() => oncreate(folder, "drawing")}><Pencil />Excalidraw drawing</Item>
+  <Item onSelect={() => onnewcontext(folder)}><FileText />Markdown context</Item>
+  <Item onSelect={() => oncreate(folder, "model")}><Boxes />LikeC4 model</Item>
 {/if}
-<DropdownMenu.Separator />
-<DropdownMenu.Item onclick={() => oncreate(folder, "folder")}><FolderPlus />New folder</DropdownMenu.Item>
+<Separator />
+<Item onSelect={() => oncreate(folder, "folder")}><FolderPlus />New folder</Item>
+{#if inModel}
+  <Separator />
+  <Item onSelect={() => project.chatWithModel(folder)}><MessageSquare />Chat with model</Item>
+{/if}

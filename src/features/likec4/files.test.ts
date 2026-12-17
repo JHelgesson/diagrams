@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diagnosticMessage, diagnosticPath, hasModelConfig, isLikeC4, modelRoot, modelSources } from "./files";
+import { diagnosticMessage, diagnosticPath, hasModelConfig, isLikeC4, modelDiagnostics, modelRoot, modelSources } from "./files";
 
 describe("LikeC4 model files", () => {
   const files = [
@@ -35,5 +35,20 @@ describe("LikeC4 model files", () => {
     expect(diagnosticMessage(prefix + "''")).toContain("end of file");
     expect(diagnosticMessage(prefix + "'}'")).toContain("'}'");
     expect(diagnosticMessage("Unknown element")).toBe("Unknown element");
+  });
+
+  it("reports failed statements across files with one-based lines and columns", () => {
+    const position = {line: 1, character: 2};
+    const range = {start: position, end: position};
+    const error = {line: 1, range, sourceFsPath: "/workspace/model.c4", message: "Invalid parent-child relationship"};
+    const report = modelDiagnostics([
+      error, {...error, sourceFsPath: "/workspace/views/detail.c4", message: "Unknown element"},
+    ], {
+      "model.c4": "model {\r\n  app -> app.api\r\n}",
+      "views/detail.c4": "views {\n  view detail of missing { include * }\n}",
+    });
+    expect(report).toContain("model.c4:2:3 · Invalid parent-child relationship\n  app -> app.api");
+    expect(report).toContain("views/detail.c4:2:3 · Unknown element\n  view detail of missing");
+    expect(modelDiagnostics(Array(50).fill(error), {})).toContain("38 additional diagnostics");
   });
 });

@@ -2,34 +2,115 @@ use super::*;
 use crate::features::projects::path_security::LIKEC4_CONFIG;
 
 const SPECIFICATION: &str = "specification {
-  element person { style { shape person } }
-  element system
-  element service
-  element database { style { shape storage } }
+  element person {
+    notation 'Användare'
+    style {
+      shape person
+      color indigo
+    }
+  }
+
+  element system {
+    notation 'System i fokus'
+  }
+
+  element externalSystem {
+    notation 'Externt system'
+    style { color gray }
+  }
+
+  element mobileApp {
+    notation 'Mobilapp'
+    style {
+      shape mobile
+      color gray
+    }
+  }
+
+  element webApp {
+    notation 'Webbklient'
+    style {
+      shape browser
+      color blue
+    }
+  }
+
+  element service {
+    notation 'Tjänst'
+    style { color blue }
+  }
+
+  element apiAdapter {
+    notation 'Inkommande API-adapter'
+    style {
+      shape component
+      color blue
+    }
+  }
+
+  element adapter {
+    notation 'Utgående adapter'
+    style {
+      shape component
+      color slate
+    }
+  }
+
+  element useCase {
+    notation 'Användningsfall'
+    style { color indigo }
+  }
+
+  element port {
+    notation 'Port'
+    style { color slate }
+  }
+
+  element database {
+    technology 'PostgreSQL'
+    notation 'Databas'
+    style {
+      shape storage
+      color blue
+    }
+  }
 }
 ";
 const MODEL: &str = "model {
-  user = person 'User'
-  app = system 'Application' {
-    api = service 'API'
-    db = database 'Database'
+  user = person 'Användare'
+  identityProvider = externalSystem 'Identitetsleverantör'
+
+  app = system 'Exempelsystem' {
+    web = webApp 'Webbklient'
+    api = service 'API' {
+      endpoint = apiAdapter 'API för ärenden'
+      readCases = useCase 'Hämta ärenden'
+    }
+    db = database 'Databas'
   }
 
-  user -> app.api 'Uses'
-  app.api -> app.db 'Reads and writes'
+  user -> app.web 'Använder'
+  app.web -> app.api.endpoint 'Begär ärenden'
+  app.api.endpoint -> identityProvider 'Verifierar identitet'
+  app.api.endpoint -> app.api.readCases 'Hämtar ärenden'
+  app.api.readCases -> app.db 'Läser'
 }
 ";
-const OVERVIEW: &str = "views {
+const C1: &str = "views {
   view index {
-    title 'Overview'
+    title 'C1 · Systemkontext'
+    order 1
     include *
+    autoLayout TopBottom
   }
 }
 ";
-const INTERNAL: &str = "views {
-  view internals of app {
-    title 'Application details'
+const C2: &str = "views {
+  view c2 of app {
+    title 'C2 · Containrar'
+    order 2
     include *
+    autoLayout TopBottom
   }
 }
 ";
@@ -124,8 +205,8 @@ impl ProjectService {
             create_file(&dir.join("specification.c4"), SPECIFICATION)?;
             create_file(&dir.join("model.c4"), MODEL)?;
             create_directory(&dir.join("views"))?;
-            create_file(&dir.join("views/overview.c4"), OVERVIEW)?;
-            create_file(&dir.join("views/internal.c4"), INTERNAL)
+            create_file(&dir.join("views/c1.c4"), C1)?;
+            create_file(&dir.join("views/c2.c4"), C2)
         };
         if let Err(e) = initialize() {
             let _ = remove_directory_all(&dir);

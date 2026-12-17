@@ -166,65 +166,69 @@ fn rejects_missing_model_without_calling_client() {
     assert_eq!(error.code, "modelNotSelected");
 }
 
+fn mock_open_ai(
+    api_key: Option<&'static str>,
+) -> (AppSettings, std::thread::JoinHandle<serde_json::Value>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(&stream);
+        let mut request_line = String::new();
+        reader.read_line(&mut request_line).unwrap();
+        assert!(request_line.starts_with("POST /custom/v1/chat/completions "));
+
+        let mut authorization = None;
+        let mut length = 0;
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
+                break;
+            }
+            match header.trim_end().split_once(':') {
+                Some((name, value)) if name.eq_ignore_ascii_case("authorization") => {
+                    authorization = Some(value.trim().to_owned());
+                }
+                Some((name, value)) if name.eq_ignore_ascii_case("content-length") => {
+                    length = value.trim().parse().unwrap();
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(authorization, api_key.map(|key| format!("Bearer {key}")));
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(request["model"], "fixture-model");
+        assert_eq!(request["stream"], false);
+        assert_eq!(request["messages"][0]["role"], "system");
+        let body = serde_json::json!({"choices": [{"message": {"content": "```mermaid\nflowchart LR\n A --> B\n```"}}]}).to_string();
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        request
+    });
+    let settings = AppSettings {
+        ai: AiSettings {
+            provider: AiProvider::OpenAiCompatible,
+            open_ai: OpenAiSettings {
+                enabled: true,
+                base_url: format!("http://{address}/custom/v1/"),
+                model: Some("fixture-model".into()),
+                api_key: api_key.map(str::to_owned),
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    (settings, server)
+}
+
 #[test]
 fn open_ai_compatible_generation_uses_the_configured_endpoint_and_optional_key() {
     for api_key in [None, Some("synthetic-test-key")] {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            let mut reader = BufReader::new(&stream);
-            let mut request_line = String::new();
-            reader.read_line(&mut request_line).unwrap();
-            assert!(request_line.starts_with("POST /custom/v1/chat/completions "));
-
-            let mut authorization = None;
-            let mut length = 0;
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
-                    break;
-                }
-                match header.trim_end().split_once(':') {
-                    Some((name, value)) if name.eq_ignore_ascii_case("authorization") => {
-                        authorization = Some(value.trim().to_owned());
-                    }
-                    Some((name, value)) if name.eq_ignore_ascii_case("content-length") => {
-                        length = value.trim().parse().unwrap();
-                    }
-                    _ => {}
-                }
-            }
-            assert_eq!(authorization, api_key.map(|key| format!("Bearer {key}")));
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(request["model"], "fixture-model");
-            assert_eq!(request["stream"], false);
-            assert_eq!(request["messages"][0]["role"], "system");
-            assert!(request["messages"][1]["content"]
-                .as_str()
-                .unwrap()
-                .contains("A calls B"));
-            let body = serde_json::json!({"choices": [{"message": {"content": "```mermaid\nflowchart LR\n A --> B\n```"}}]}).to_string();
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-        });
-        let settings = AppSettings {
-            ai: AiSettings {
-                provider: AiProvider::OpenAiCompatible,
-                open_ai: OpenAiSettings {
-                    enabled: true,
-                    base_url: format!("http://{address}/custom/v1/"),
-                    model: Some("fixture-model".into()),
-                    api_key: api_key.map(str::to_owned),
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let (settings, server) = mock_open_ai(api_key);
         let source = tauri::async_runtime::block_on(generate_with(
             settings,
             "  A calls B  ",
@@ -237,7 +241,77 @@ fn open_ai_compatible_generation_uses_the_configured_endpoint_and_optional_key()
         ))
         .unwrap();
         assert_eq!(source, "flowchart LR\n A --> B");
-        server.join().unwrap();
+        let request = server.join().unwrap();
+        assert!(request["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("A calls B"));
+    }
+}
+
+#[test]
+fn likec4_sends_model_rules_and_compact_history_to_the_open_ai_endpoint() {
+    use super::{
+        diagram_chat::send_messages,
+        model_chat::{messages, ModelQuestion},
+    };
+    let previous = serde_json::json!({
+        "summary": "Ny vårdcentral",
+        "changes": [{"path":"model.c4","content":"model { vårdcentral = system 'Vårdcentral' }"}]
+    });
+    let history =
+        serde_json::from_value::<Vec<super::model::DiagramChatExchange>>(serde_json::json!([{
+            "question":"Skapa en vårdcentral", "mode":"propose","source":"{}",
+            "reply": format!("```json\n{previous}\n```")
+        }]))
+        .unwrap();
+    let mut question: ModelQuestion = serde_json::from_value(serde_json::json!({
+        "question":"Lägg till en tjänst","mode":"propose","activeFile":"model.c4","view":"index",
+        "expected":{
+            "specification.c4":"specification { element system\n element verksamhetstjanst }",
+            "model.c4":"model { app = system 'Ärenden' }"
+        },"diagnostics":"","contextPaths":[]
+    }))
+    .unwrap();
+    for repair in [false, true] {
+        if repair {
+            question.question = "Fix proposal".into();
+            question.repair = Some(super::model_chat::ModelRepair {
+                proposal: history[0].reply.clone(),
+                diagnostics: "model.c4:9 · unexpected character: ->å<-".into(),
+            });
+        }
+        let (settings, server) = mock_open_ai(None);
+        let outgoing = messages(&question, &history, &[]).unwrap();
+        let target = super::commands::generation_target(settings).unwrap();
+        tauri::async_runtime::block_on(send_messages(target, outgoing)).unwrap();
+        let body = server.join().unwrap();
+        let sent = body["messages"].as_array().unwrap();
+        let system = sent[0]["content"].as_str().unwrap();
+        assert!(system.contains("[A-Za-z][A-Za-z0-9_]*"));
+        assert!(system.contains("Use the exact declared element kinds"));
+        assert!(system.contains("Build C1 and C2 as views of the same model."));
+        assert!(system.contains("Suggest or add a new C3 view only when the user asks"));
+        let last = sent.last().unwrap();
+        assert_eq!(last["role"], "user");
+        let text = last["content"].as_str().unwrap();
+        assert!(text.contains("Ärenden"));
+        assert!(text.contains("element verksamhetstjanst"));
+        assert!(text.ends_with("Return one JSON proposal."));
+        if repair {
+            assert_eq!(sent.len(), 2);
+            assert_eq!(text.matches("vårdcentral = system").count(), 1);
+            assert!(text.contains("model.c4:9"));
+            let payload: serde_json::Value =
+                serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+            assert_eq!(payload["failedProposalAndErrors"]["proposal"], previous);
+        } else {
+            assert_eq!(sent.len(), 4);
+            let summary = sent[2]["content"].as_str().unwrap();
+            assert!(summary.contains("Ny vårdcentral") && summary.contains("model.c4"));
+            assert!(!summary.contains("vårdcentral = system"));
+            assert!(text.contains("Lägg till en tjänst"));
+        }
     }
 }
 

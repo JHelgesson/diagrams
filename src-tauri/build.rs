@@ -37,6 +37,7 @@ fn main() {
             "inspect_diagram_png",
             "save_diagram_png",
             "copy_diagram_png",
+            "print_markdown",
             "set_current_project",
             "get_current_project",
             "finish_quick_add",

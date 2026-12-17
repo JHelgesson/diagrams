@@ -70,7 +70,7 @@
     checked = undefined;
     if (!session.open || !latest?.paths.length) return;
     const controller = new AbortController();
-    analyze(latest.after,controller.signal).then(result => {
+    analyze(latest.after,controller.signal,latest.paths).then(result => {
       if (!controller.signal.aborted) checked = result;
     });
     return () => controller.abort();
@@ -144,14 +144,19 @@
               {/if}
             {:else if item.proposal?.paths.length}
               {@const proposal = item.proposal}
+              {@const correction = proposal === latest ? checked?.correction : undefined}
+              {@const proposed = correction?.sources ?? proposal.after}
               <div class="bg-background space-y-2 rounded-lg border p-2">
                 <strong>Proposed model changes</strong>
-                {#each proposal.paths as path}
+                {#each changedFiles(proposal.before,proposed) as path}
                   <div class="flex items-center gap-2 font-mono text-[0.7rem]">
                     <span class="text-primary">{Object.hasOwn(proposal.before,path) ? "M" : "A"}</span><span class="truncate" title={path}>{path}</span>
                   </div>
                 {/each}
-                {#if changedFiles(sources,proposal.after).length === 0}
+                {#if correction}
+                  <p class="text-muted-foreground wrap-anywhere">Adjusted IDs locally · {correction.identifiers.join(", ")}</p>
+                {/if}
+                {#if changedFiles(sources,proposed).length === 0}
                   <p class="text-primary">✓ Already applied</p>
                 {:else}
                   {#if changedFiles(sources,proposal.before).length}
@@ -165,7 +170,13 @@
                       <p class="text-muted-foreground" role="status">Validating model…</p>
                     {/if}
                   {/if}
-                  <Button size="sm" disabled={busy} onclick={() => review = {proposal,turn:item.turn,validated:proposal === latest ? checked : undefined}}>Review changes</Button>
+                  <div class="flex flex-wrap gap-1">
+                    <Button size="sm" disabled={busy} onclick={() => review = {proposal,turn:item.turn,validated:proposal === latest ? checked : undefined}}>Review changes</Button>
+                    {#if proposal === latest && checked?.error && !changedFiles(sources,proposal.before).length}
+                      {@const report = checked.diagnostics || checked.error}
+                      <Button variant="outline" size="sm" disabled={busy} onclick={() => send({turn:item.turn,issue:report})}>Ask AI to fix</Button>
+                    {/if}
+                  </div>
                 {/if}
               </div>
             {:else if item.issue}

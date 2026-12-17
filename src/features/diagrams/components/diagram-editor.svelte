@@ -27,12 +27,16 @@
     config,
     flowchartIndex = $bindable(),
     onAskNode,
+    onCopyImage,
+    onExportImage,
   }: {
     type: DiagramType;
     document: DiagramDocument;
     config: ResolvedDiagramConfig;
     flowchartIndex?: { source: string; index: FlowchartSource };
     onAskNode?: (id: string, label?: string) => void;
+    onCopyImage?: () => void;
+    onExportImage?: () => void;
   } = $props();
 
   let editorHidden = $state(false);
@@ -174,6 +178,14 @@
         onToggleEditor={toggleEditor}
         onSourceHover={(range) => (hover = range ? { source: document.source, range } : undefined)}
         onSourceReveal={revealSource}
+        {onAskNode}
+        {onCopyImage}
+        {onExportImage}
+        onEditNodeLabel={id => {
+          if (flowchartIndex?.source !== document.source) return;
+          const label = flowchartIndex.index.nodes.get(id)?.label;
+          if (label) editLabel(label);
+        }}
         bind:flowchartIndex
         activeNodeId={pinnedNode ? pinnedId : activeOccurrence?.id}
         bind:isRendering={document.isRendering}

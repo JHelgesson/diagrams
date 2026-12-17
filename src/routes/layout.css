@@ -136,3 +136,25 @@
 html[data-interface-font="mono"] {
 	font-family: var(--font-mono);
 }
+
+.workspace-menu {
+  animation: none;
+  width: max-content;
+  min-width: 13rem;
+  max-width: min(19rem, calc(100vw - 1rem));
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  padding: 0.25rem;
+}
+
+.workspace-menu [role="menuitem"] {
+  @apply min-h-7 rounded-md px-2 py-1 text-xs;
+}
+
+.workspace-menu [role="separator"] {
+  @apply mx-0 my-1;
+}
+
+.workspace-menu :is([data-slot="context-menu-label"], [data-slot="dropdown-menu-label"]) {
+  @apply px-2 py-1.5 text-xs font-medium;
+}

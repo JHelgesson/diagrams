@@ -176,7 +176,7 @@ pub(crate) enum GenerationTarget {
     OpenAi(OpenAiTarget),
 }
 
-fn generation_target(settings: AppSettings) -> Result<GenerationTarget, AiError> {
+pub(super) fn generation_target(settings: AppSettings) -> Result<GenerationTarget, AiError> {
     match settings.ai.provider {
         AiProvider::Ollama => {
             let ollama = settings.ai.ollama;

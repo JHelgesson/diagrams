@@ -18,6 +18,7 @@ KumiDiagrams is a desktop application for creating and organizing Mermaid diagra
 - **Mermaid editor** - the preview renders automatically while you type, and syntax errors are shown immediately.
 - **Editor autocomplete** - the app detects the diagram type and suggests Mermaid identifiers, keywords, and directions. Currently supported for flowcharts, sequence diagrams, state diagrams, and ER diagrams.
 - **Appearance configuration** - global, project-level, and per-diagram settings for theme, font, background, Mermaid look, and connection curves.
+- **Markdown with sketches** - use **Insert sketch** to embed an Excalidraw drawing or Mermaid diagram with a relative link such as `![Sketch](../diagrams/sketch.excalidraw)`. Use **Export PDF** in the Markdown preview and save the document as PDF in the system print dialog.
 - **PNG export** - save a diagram as a PNG file or copy the rendered image to the clipboard.
 - **Optional AI** - Use local Ollama or an OpenAI-compatible endpoint for Mermaid generation and chat about diagrams, models and their Markdown context.
 

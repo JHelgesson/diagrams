@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-print-markdown"
+description = "Enables the print_markdown command without any pre-configured scope."
+commands.allow = ["print_markdown"]
+
+[[permission]]
+identifier = "deny-print-markdown"
+description = "Denies the print_markdown command without any pre-configured scope."
+commands.deny = ["print_markdown"]

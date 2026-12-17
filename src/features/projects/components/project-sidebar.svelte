@@ -1,166 +1,216 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { resolve } from "$app/paths";
-  import FilePlusIcon from "@lucide/svelte/icons/file-plus-2";
-  import ChevronsUpDownIcon from "@lucide/svelte/icons/chevrons-up-down";
-  import FolderIcon from "@lucide/svelte/icons/folder";
-  import PlusIcon from "@lucide/svelte/icons/plus";
-  import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
-  import SettingsIcon from "@lucide/svelte/icons/settings";
-  import ProjectTreeNode from "./project-tree-node.svelte";
+  import Check from "@lucide/svelte/icons/check";
+  import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import FoldVertical from "@lucide/svelte/icons/fold-vertical";
+  import Folder from "@lucide/svelte/icons/folder";
+  import FolderTree from "@lucide/svelte/icons/folder-tree";
+  import Plus from "@lucide/svelte/icons/plus";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import Search from "@lucide/svelte/icons/search";
+  import Settings from "@lucide/svelte/icons/settings";
+  import X from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
-  import FileTextIcon from "@lucide/svelte/icons/file-text";
+  import * as ContextMenu from "$lib/components/ui/context-menu";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Sidebar from "$lib/components/ui/sidebar";
+  import { openContextMenuFromKeyboard } from "$lib/components/ui/context-menu/open-from-keyboard";
   import { hasModelConfig } from "@/features/likec4/files";
+  import type { TreeNode } from "@/api/projects";
+  import { getProjectFilesContext } from "../project-files-context";
+  import FileActions from "./file-actions.svelte";
   import NewEntries from "./new-entries.svelte";
-  import type { NewEntryKind } from "../entry-dialog-state.svelte";
-  import type { Project, TreeNode } from "@/api/projects";
+  import ProjectTreeNode from "./project-tree-node.svelte";
 
-  let {
-    projectName,
-    tree,
-    activePath,
-    loading = false,
-    projects,
-    loadingProjects = false,
-    onselect,
-    oncreate,
-    oncontext,
-    onnewcontext,
-    onrename,
-    onmovetotrash,
-    onrefresh,
-    onrefreshprojects,
-    onopenproject,
-    onnewproject,
-    onsettings,
-  }: {
-    projectName: string;
-    tree: TreeNode[];
-    activePath: string | null;
-    loading?: boolean;
-    projects: Project[];
-    loadingProjects?: boolean;
-    onselect: (node: TreeNode) => void;
-    oncontext: (folder: string) => void;
-    onnewcontext: (folder: string) => void;
-    oncreate: (parentPath: string, kind: NewEntryKind) => void;
-    onrename: (node: TreeNode) => void;
-    onmovetotrash: (node: TreeNode) => void;
-    onrefresh: () => void;
-    onrefreshprojects: () => void;
-    onopenproject: (name: string) => void;
-    onnewproject: () => void;
-    onsettings: () => void;
-  } = $props();
+  let { activePath }: { activePath: string | null } = $props();
+  const project = getProjectFilesContext();
+  let query = $state("");
+  let filter = $derived(query.trim().normalize("NFC").toLocaleLowerCase());
+  let matches = $derived(filter ? matchingPaths(project.tree, filter) : undefined);
+  const expanded = new SvelteMap<string, boolean>();
+  const searchExpanded = new SvelteMap<string, boolean>();
+  let allCollapsed = $state(false);
+  let resultsCollapsed = $state(false);
+  let filterInput: HTMLInputElement;
+  let scrollArea: HTMLDivElement;
+  let inModel = $derived(hasModelConfig(project.tree));
+
+  function matchingPaths(tree: TreeNode[], term: string) {
+    const paths = new Set<string>();
+    function visit(node: TreeNode) {
+      for (const child of node.children) visit(child);
+      if (node.path.normalize("NFC").toLocaleLowerCase().includes(term) || node.children.some(child => paths.has(child.path))) {
+        paths.add(node.path);
+      }
+    }
+    for (const node of tree) visit(node);
+    return paths;
+  }
+
+  $effect(() => {
+    const path = activePath;
+    if (!path) return;
+    untrack(() => {
+      const parts = path.split("/");
+      for (let depth = 1; depth < parts.length; depth++) expanded.set(parts.slice(0, depth).join("/"), true);
+    });
+  });
+
+  $effect(() => {
+    if (!activePath || project.loading) return;
+    void tick().then(() => scrollArea?.querySelector("[data-active-file]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  });
+
+  function changeFilter(value: string) {
+    query = value;
+    searchExpanded.clear();
+    resultsCollapsed = false;
+  }
+
+  function toggle(path: string, open: boolean) {
+    (matches ? searchExpanded : expanded).set(path, open);
+  }
+
+  function collapseFolders() {
+    if (matches) {
+      searchExpanded.clear();
+      resultsCollapsed = true;
+    } else {
+      expanded.clear();
+      allCollapsed = true;
+    }
+  }
+
+  function newContext(folder: string) {
+    project.contextCreateFolder = folder;
+  }
 </script>
 
-<Sidebar.Root collapsible="offcanvas" class="border-r">
+<Sidebar.Root collapsible="offcanvas" class="border-sidebar-border border-r">
   <Sidebar.Header class="h-11 shrink-0 justify-center border-b px-2 py-0">
-    <div class="flex items-center gap-2">
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger
-          class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left outline-none focus-visible:ring-2"
-        >
-          <div class="bg-primary/10 text-primary grid size-6 shrink-0 place-items-center rounded-md">
-            <FolderIcon class="size-4" />
-          </div>
-          <span class="min-w-0 flex-1 truncate text-sm font-semibold">{projectName}</span>
-          <ChevronsUpDownIcon class="text-muted-foreground size-3.5 shrink-0" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start" class="w-60">
-          <DropdownMenu.Label>Switch project</DropdownMenu.Label>
-          {#if loadingProjects}
-            <DropdownMenu.Item disabled>Loading projects...</DropdownMenu.Item>
-          {:else}
-            {#each projects as project (project.name)}
-              <DropdownMenu.Item
-                disabled={project.name === projectName}
-                onclick={() => onopenproject(project.name)}
-              >
-                <FolderIcon />
-                <span class="truncate">{project.name}</span>
-              </DropdownMenu.Item>
-            {/each}
-          {/if}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item onclick={() => oncontext("")}><FileTextIcon />Project context</DropdownMenu.Item>
-          {#if !hasModelConfig(tree)}
-            <DropdownMenu.Item onclick={() => onnewcontext("")}><FilePlusIcon />New context…</DropdownMenu.Item>
-          {/if}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item onclick={onnewproject}>
-            <PlusIcon />
-            New project
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onclick={onrefreshprojects}>
-            <RefreshCwIcon />
-            Refresh projects
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Refresh project"
-        disabled={loading}
-        onclick={onrefresh}
-      >
-        <RefreshCwIcon class={loading ? "animate-spin" : ""} />
-      </Button>
-    </div>
+    <ContextMenu.Root>
+      <ContextMenu.Trigger>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            aria-label={`Switch project · ${project.projectName}`}
+            title={project.projectName}
+            onkeydown={openContextMenuFromKeyboard}
+            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex h-8 w-full min-w-0 items-center gap-2 rounded-md p-1 text-left outline-none focus-visible:ring-2"
+          >
+            <span class="bg-sidebar-primary/12 text-sidebar-primary grid size-6 shrink-0 place-items-center rounded-md">
+              <FolderTree class="size-3.5" aria-hidden="true" />
+            </span>
+            <span class="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{project.projectName}</span>
+            <ChevronsUpDown class="text-muted-foreground mr-1 size-3.5 shrink-0" aria-hidden="true" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start" class="workspace-menu">
+            <DropdownMenu.Label>Switch project</DropdownMenu.Label>
+            {#if project.loadingProjects}
+              <DropdownMenu.Item disabled>Loading projects…</DropdownMenu.Item>
+            {:else}
+              {#each project.projects as item (item.name)}
+                <DropdownMenu.Item disabled={item.name === project.projectName} onSelect={() => project.openProject(item.name)}>
+                  {#if item.name === project.projectName}<Check />{:else}<Folder />{/if}
+                  <span class="truncate">{item.name}</span>
+                </DropdownMenu.Item>
+              {/each}
+            {/if}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onSelect={() => project.contextFolder = ""}><FileText />Project context</DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onSelect={project.openProjectDialog}><Plus />New project</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={project.refreshProjects}><RefreshCw />Refresh projects</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </ContextMenu.Trigger>
+      <ContextMenu.Content class="workspace-menu"><FileActions {inModel} contextual /></ContextMenu.Content>
+    </ContextMenu.Root>
   </Sidebar.Header>
 
-  <Sidebar.Content class="gap-1 p-1.5">
-    <div class="flex items-center justify-between px-2">
-      <span class="text-muted-foreground text-[0.62rem] font-semibold tracking-widest uppercase">
-        Files
-      </span>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger aria-label="New" title="New" class="hover:bg-sidebar-accent flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium">
-          <PlusIcon class="size-3.5" />New
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
-          <NewEntries folder="" inModel={hasModelConfig(tree)} {oncreate} {onnewcontext} />
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+  <Sidebar.Content class="gap-0 overflow-hidden p-0">
+    <div class="grid shrink-0 gap-1.5 px-2 pt-2 pb-1.5">
+      <div class="flex items-center justify-between gap-1">
+        <h2 class="truncate pl-1 text-xs font-semibold">Files</h2>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <Button size="icon-xs" variant="ghost" title="Collapse folders" aria-label="Collapse folders"
+            disabled={!project.tree.some(node => node.kind === "folder")} onclick={collapseFolders} class="rounded-md">
+            <FoldVertical />
+          </Button>
+          <Button size="icon-xs" variant="ghost" title="Refresh files" aria-label="Refresh files"
+            disabled={project.loading} onclick={project.refreshTree} class="rounded-md">
+            <RefreshCw class={project.loading ? "animate-spin" : undefined} />
+          </Button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger aria-label="New" title="New at project root"
+              class="bg-sidebar-primary/12 text-sidebar-foreground hover:bg-sidebar-primary/20 focus-visible:ring-sidebar-ring ml-0.5 flex h-6 items-center gap-1 rounded-md px-2 text-xs font-semibold outline-none focus-visible:ring-2">
+              <Plus class="text-sidebar-primary size-3.5" aria-hidden="true" />New
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="workspace-menu">
+              <DropdownMenu.Label>New in {project.projectName}</DropdownMenu.Label>
+              <NewEntries folder="" {inModel} oncreate={project.openCreateDialog} onnewcontext={newContext} />
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
+      </div>
+      <div class="bg-background border-sidebar-border focus-within:ring-sidebar-ring flex h-7 min-w-0 items-center gap-1.5 rounded-md border px-2 focus-within:ring-1">
+        <Search class="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+        <input bind:this={filterInput} aria-label="Filter files" placeholder="Filter files…" value={query}
+          oninput={event => changeFilter(event.currentTarget.value)}
+          onkeydown={event => { if (event.key === "Escape" && query) { event.stopPropagation(); changeFilter(""); } }}
+          class="placeholder:text-muted-foreground min-w-0 flex-1 border-0 bg-transparent p-0 text-xs outline-none focus:ring-0" />
+        {#if query}
+          <Button size="icon-xs" variant="ghost" title="Clear filter" aria-label="Clear filter" class="-mr-1 rounded-md"
+            onclick={() => { changeFilter(""); filterInput.focus(); }}><X /></Button>
+        {/if}
+      </div>
     </div>
 
-    {#if tree.length === 0}
-      <p class="text-muted-foreground px-3 py-8 text-center text-xs">
-        This project has no files.
-      </p>
-    {:else}
-      <div role="tree" aria-label="Project files" class="select-none">
-        {#each tree as node (node.path)}
-          <ProjectTreeNode
-            inModel={hasModelConfig(tree)}
-            {node}
-            {activePath}
-            {onselect}
-            {oncreate}
-            {oncontext}
-            {onnewcontext}
-            {onrename}
-            {onmovetotrash}
-          />
-        {/each}
+    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1.5" bind:this={scrollArea}>
+      <div class="flex min-h-full flex-col select-none" aria-busy={project.loading}>
+        {#if project.tree.length && (!matches || matches.size)}
+          <div role="tree" aria-label="Project files" class="@container">
+            {#each project.tree as node (node.path)}
+              {#if !matches || matches.has(node.path)}
+                <ProjectTreeNode {node} {activePath} {inModel} {matches} expanded={matches ? searchExpanded : expanded}
+                  allCollapsed={matches ? resultsCollapsed : allCollapsed} onToggle={toggle} />
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        <ContextMenu.Root>
+          <ContextMenu.Trigger class="flex min-h-10 flex-1 items-start justify-center" data-file-background>
+            {#if project.error}
+              <p class="text-destructive px-3 py-5 text-xs" role="alert">{project.error}</p>
+            {:else if matches && !matches.size}
+              <p class="text-muted-foreground px-3 py-5 text-center text-xs">No matching files</p>
+            {:else if !project.tree.length}
+              <p class="text-muted-foreground px-3 py-5 text-center text-xs">
+                {project.loading ? "Loading files…" : "This project has no files."}
+              </p>
+            {/if}
+          </ContextMenu.Trigger>
+          <ContextMenu.Content class="workspace-menu"><FileActions {inModel} contextual /></ContextMenu.Content>
+        </ContextMenu.Root>
       </div>
-    {/if}
+    </div>
   </Sidebar.Content>
-  <Sidebar.Footer class="border-t p-1.5">
+
+  <Sidebar.Footer class="border-sidebar-border border-t p-1.5">
     <Button
       href={resolve("/settings")}
-      onclick={(event) => {
+      onclick={event => {
         if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
-        onsettings();
+        void project.openSettings();
       }}
       variant="ghost"
       size="sm"
-      class="w-full justify-start rounded-md"
+      class="w-full justify-start rounded-md text-xs"
     >
-      <SettingsIcon />
+      <Settings class="text-muted-foreground" />
       Settings
     </Button>
   </Sidebar.Footer>

@@ -38,5 +38,6 @@ permissions = [
   "allow-inspect-diagram-png",
   "allow-save-diagram-png",
   "allow-copy-diagram-png",
+  "allow-print-markdown",
   "allow-set-current-project",
 ]

@@ -27,7 +27,8 @@
   let before = $state.raw<Analysis>();
   let after = $state.raw<Analysis>();
   let snapshot = $derived(versions.find(v => v.id === version));
-  let next: Sources | undefined = $derived(proposal?.after ?? (snapshot && JSON.parse(snapshot.source)));
+  let candidate: Sources | undefined = $derived(proposal?.after ?? (snapshot && JSON.parse(snapshot.source)));
+  let next = $derived(after?.correction?.sources ?? candidate);
   let stale = $derived(!!proposal && changedFiles(proposal.before,sources).length > 0);
   let files = $derived(next ? changedFiles(sources,next) : []);
   let views = $derived(compareViews(before,after));
@@ -57,11 +58,11 @@
   });
 
   $effect(() => {
-    if (!next) return;
+    if (!candidate) return;
     if (validated) { after = validated; return; }
     const controller = new AbortController();
     after = undefined;
-    analyze(next,controller.signal).then(result => { if (!controller.signal.aborted) after = result; });
+    analyze(candidate,controller.signal,proposal?.paths).then(result => { if (!controller.signal.aborted) after = result; });
     return () => controller.abort();
   });
 
@@ -109,6 +110,14 @@
           </div>
         {/if}
         {#if next}
+          {#if after?.correction}
+            <div class="bg-muted rounded-md p-2 wrap-anywhere">
+              <strong>Adjusted IDs locally</strong>
+              {#each after.correction.identifiers as name}
+                <div class="mt-1 font-mono">{name}</div>
+              {/each}
+            </div>
+          {/if}
           <h3 class="font-semibold">Changed files · {files.length}</h3>
           <div>
             {#each files as path}
@@ -151,8 +160,9 @@
             {#if !after.error}<span class="text-primary ml-auto font-medium">✓ Valid model</span>{/if}
           </div>
           {#if after.error}
-            <div class="bg-destructive/5 text-destructive rounded-md border p-3" role="alert">
-              {proposal ? "Invalid proposal" : "This snapshot contains errors"} · {after.error}
+            <div class="bg-destructive/5 text-destructive max-h-[25vh] overflow-auto rounded-md border p-3" role="alert">
+              <strong>{proposal ? "Invalid proposal" : "This snapshot contains errors"}</strong>
+              <pre class="mt-1 whitespace-pre-wrap wrap-anywhere">{after.diagnostics || after.error}</pre>
             </div>
           {/if}
           {#if visual}
@@ -179,7 +189,10 @@
     {#snippet actions()}
       <Button variant="outline" disabled={saving} onclick={onClose}>Cancel</Button>
       {#if proposal && (after?.error || stale)}
-        <Button disabled={saving} onclick={() => onFix(stale ? "The model changed. Rebase the request onto the current model." : after!.error!)}>Ask AI to fix</Button>
+        <Button disabled={saving || !ready} onclick={() => onFix([
+          stale && "The model changed. Rebase the request onto the current model.",
+          after?.diagnostics || after?.error,
+        ].filter(Boolean).join("\n"))}>Ask AI to fix</Button>
       {:else}
         <Button disabled={saving || !ready || !files.length || Boolean(proposal && !after?.data)} onclick={apply}>{proposal ? "Apply model" : "Restore snapshot"}</Button>
       {/if}

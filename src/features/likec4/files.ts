@@ -1,4 +1,5 @@
 import type { ContextDocument, TreeNode } from "@/api/projects";
+import type { LikeC4Diagnostic } from "@likec4/language-services/browser";
 import { parentFolder } from "@/features/context/context-scope";
 
 export function isConfig(path: string) {
@@ -42,6 +43,25 @@ export function diagnosticMessage(message: string) {
     if (found) return "Unexpected token '" + found.slice(0, 60) + "'. Check the syntax on this line.";
   }
   return message.length > 240 ? message.slice(0, 239) + "…" : message;
+}
+
+// Keep the first error compact in the editor, but give repairs the failing
+// statements across files. Bound parser cascades and unusually long lines.
+export function modelDiagnostics(errors: LikeC4Diagnostic[], sources: Record<string, string>) {
+  const lines = new Map<string, string[]>();
+  const report: string[] = [];
+  for (const problem of errors.slice(0, 12)) {
+    const file = problem.sourceFsPath.replace(/^.*?\/workspace\//, "");
+    const column = problem.range.start.character;
+    if (!lines.has(file)) lines.set(file, sources[file]?.split(/\r?\n/) ?? []);
+    const line = lines.get(file)?.[problem.line] ?? "";
+    const start = Math.max(0, column - 100);
+    const snippet = line.slice(start, start + 300).trim();
+    const message = diagnosticMessage(problem.message);
+    report.push(`${file}:${problem.line + 1}:${column + 1} · ${message}${snippet ? "\n  " + snippet : ""}`);
+  }
+  if (errors.length > report.length) report.push(`… ${errors.length - report.length} additional diagnostics`);
+  return report.join("\n");
 }
 
 export function diagnosticPath(files: ContextDocument[], file: string) {

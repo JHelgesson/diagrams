@@ -253,7 +253,7 @@
     );
   }
 
-  function fitView() {
+  export function fitView() {
     scale = 1;
     panX = 0;
     panY = 0;

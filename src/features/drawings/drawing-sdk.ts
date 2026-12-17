@@ -19,6 +19,18 @@ export async function readScene(source: string) {
   return scene;
 }
 
+export async function renderDrawingSvg(source: string) {
+  const scene = await readScene(source);
+  if (!scene.elements.some(element => !element.isDeleted)) {
+    throw new Error("The drawing is empty.");
+  }
+  return (await exportToSvg({
+    elements: scene.elements,
+    files: scene.files,
+    appState: { ...scene.appState, exportEmbedScene: false, exportBackground: true },
+  })).outerHTML;
+}
+
 export function mountDrawing(host: HTMLElement, scene: Awaited<ReturnType<typeof readScene>>,
   onReady: (api: ExcalidrawImperativeAPI) => void,
   onChange?: (serialize: () => string) => void) {

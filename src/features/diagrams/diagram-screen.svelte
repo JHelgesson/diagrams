@@ -70,6 +70,7 @@
     projectName,
     (message) => (error = message),
   );
+  let canExport = $derived(!document.isRendering && !document.renderError && Boolean(document.renderedSvg));
   let canChat = $derived(chatEnabled && document.loadedPath === diagramPath);
   let openHistory = $derived(document.loadedPath === diagramPath ? () => (versionsOpen = true) : undefined);
   const configAutosave = new ConfigAutosave<DiagramConfigOverrides>((value) =>
@@ -160,7 +161,7 @@
   }
 
   async function copyImage() {
-    if (!document.renderedSvg) return;
+    if (!canExport || copying) return;
 
     copying = true;
     try {
@@ -181,9 +182,7 @@
   saveStatus={markdownPath ? markdownStatus : document.saveStatus}
   onCloseFile={markdownPath ? project.closeContextFile : undefined}
   closeLabel="Back to diagram"
-  canExport={!document.isRendering &&
-    !document.renderError &&
-    Boolean(document.renderedSvg)}
+  {canExport}
   {copying}
   onExport={markdownPath ? undefined : () => (exportOpen = true)}
   onCopy={copyImage}
@@ -276,7 +275,9 @@
         {#if definition && document.loadedPath === diagramPath}
           <div class={markdownPath ? "hidden" : "flex min-h-0 min-w-0 flex-1"}>
             <DiagramEditor bind:this={diagramEditor} bind:flowchartIndex type={definition.type} {document}
-              config={resolvedConfig} onAskNode={canChat ? askAboutNode : undefined} />
+              config={resolvedConfig} onAskNode={canChat ? askAboutNode : undefined}
+              onCopyImage={canExport && !copying ? copyImage : undefined}
+              onExportImage={canExport ? () => exportOpen = true : undefined} />
           </div>
         {/if}
         {#if markdownPath}

@@ -576,7 +576,7 @@ fn likec4_models_use_the_nearest_config_and_exclude_sibling_and_nested_models() 
     fs::write(root.join("Work/Nuläge/views/notes.md"), "private").unwrap();
     fs::write(root.join("Work/Nuläge/views/more.likec4"), "views {}").unwrap();
     let docs = service
-        .read_likec4_model(project, "Work/Nuläge/views/internal.c4")
+        .read_likec4_model(project, "Work/Nuläge/views/c2.c4")
         .unwrap();
     assert_eq!(docs.len(), 6);
     assert!(docs.iter().all(|d| d.path.starts_with("Work/Nuläge/")
@@ -656,6 +656,19 @@ fn likec4_models_can_be_created_at_the_root_and_loose_files_stay_separate() {
         .create_likec4_model("Design", "", "Architecture")
         .unwrap();
     assert_eq!(file.path, "Architecture/model.c4");
+    let sources = service.read_likec4_model("Design", &file.path).unwrap();
+    assert!(sources
+        .iter()
+        .any(|file| file.path == "Architecture/views/c1.c4" && file.source.contains("view index")));
+    assert!(sources
+        .iter()
+        .any(|file| file.path == "Architecture/views/c2.c4"
+            && file.source.contains("view c2 of app")));
+    assert!(sources
+        .iter()
+        .any(|file| file.path == "Architecture/specification.c4"
+            && file.source.contains("element apiAdapter")
+            && !file.source.contains("proposed")));
     assert_eq!(
         service
             .read_likec4_model("Design", "loose.c4")
