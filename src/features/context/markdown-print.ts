@@ -25,6 +25,17 @@ export async function printMarkdown(preview: HTMLElement, filename: string, sign
   article.className = "markdown-print-document";
   article.append(...Array.from(preview.childNodes, node => node.cloneNode(true)));
   article.querySelectorAll("[data-markdown-line]").forEach(marker => marker.remove());
+  // The preview stays mounted. Give the print copy its own targets.
+  const printTargets = new Map<string, string>();
+  for (const heading of article.querySelectorAll<HTMLElement>('[id^="markdown-section-"]')) {
+    const id = heading.id;
+    heading.id = `print-${id}`;
+    printTargets.set("#" + id, "#" + heading.id);
+  }
+  for (const link of article.querySelectorAll('a[href^="#"]')) {
+    const target = printTargets.get(link.getAttribute("href")!);
+    if (target) link.setAttribute("href", target);
+  }
   copyLikeC4Views(preview, article);
   const title = document.title;
   const cleanup = () => {
@@ -51,7 +62,14 @@ export async function printMarkdown(preview: HTMLElement, filename: string, sign
         });
       }),
     ]);
-    if (!signal.aborted) await invoke("print_markdown");
+    if (signal.aborted) return;
+    const availableWidth = article.getBoundingClientRect().width;
+    article.querySelectorAll("table").forEach(table => {
+      if (table.getBoundingClientRect().width > availableWidth + 1) {
+        table.classList.add("markdown-print-wide-table");
+      }
+    });
+    await invoke("print_markdown");
   } catch (cause) {
     cleanup();
     throw cause;

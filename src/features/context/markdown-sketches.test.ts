@@ -111,3 +111,28 @@ it("keeps source positions across link definitions, sketches and fenced code", (
   ]);
   expect(template.content.querySelector("a")?.getAttribute("href")).toBe("https://example.test");
 });
+
+it("links Markdown fragments to unique headings with ASCII targets for PDF export", () => {
+  const { html } = parseMarkdownDocument([
+    "- [Gateway](#43-model--gateway)",
+    "- [Förmågor](#f%C3%B6rm%C3%A5gor)",
+    "- [Andra förmågor](#förmågor-1)",
+    "- [Extern](https://example.test/guide#section)",
+    "- [Saknas](#saknas)",
+    "- [Felkodad](#%zz)",
+    "- [Osäker](javascript:alert(1))",
+    "",
+    "### 4.3 Model & **Gateway**",
+    "## Förmågor",
+    "## Förmågor",
+  ].join("\n"), "review.md");
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const links = [...template.content.querySelectorAll("a")];
+  const headings = [...template.content.querySelectorAll("h2, h3")];
+  expect(links.map(link => link.textContent)).toEqual(["Gateway", "Förmågor", "Andra förmågor", "Extern"]);
+  expect(links.slice(0, 3).map(link => link.getAttribute("href"))).toEqual(headings.map(heading => "#" + heading.id));
+  expect(headings[1].id).toMatch(/^[a-zA-Z0-9_-]+$/);
+  expect(headings[1].id).not.toEqual(headings[2].id);
+  expect(links[3].getAttribute("href")).toBe("https://example.test/guide#section");
+});

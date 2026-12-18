@@ -1,7 +1,3 @@
-.markdown-print-document {
-  display: none;
-}
-
 .markdown-sketch {
   display: block;
   max-width: 100%;
@@ -23,6 +19,89 @@
   font-size: 0.85em;
 }
 
+/* Lay out the print copy at paper width before opening the print dialog. */
+.markdown-print-document {
+  --print-content-width: 176mm;
+  position: fixed;
+  inset: 0 auto auto -10000px;
+  visibility: hidden;
+  box-sizing: border-box;
+  width: var(--print-content-width);
+  max-width: var(--print-content-width);
+  font: 11pt/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.markdown-print-document :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.35em;
+  font-weight: 650;
+  line-height: 1.2;
+  break-after: avoid;
+}
+
+.markdown-print-document h1 { font-size: 25pt; }
+.markdown-print-document h2 { font-size: 17pt; }
+.markdown-print-document h3 { font-size: 13pt; }
+.markdown-print-document > :first-child { margin-top: 0; }
+
+.markdown-print-document :is(p, pre, blockquote, ul, ol, table) {
+  margin: 0.65em 0 0.95em;
+  orphans: 3;
+  widows: 3;
+}
+
+.markdown-print-document :is(ul, ol) { padding-inline-start: 1.5em; }
+.markdown-print-document ul { list-style-type: disc; }
+.markdown-print-document ol { list-style-type: decimal; }
+.markdown-print-document a { color: #154e78; text-decoration: underline; }
+
+.markdown-print-document :is(pre, blockquote) {
+  padding: 0.45em 0.85em;
+  background: #f2f5f7;
+}
+
+.markdown-print-document pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.markdown-print-document blockquote { border-inline-start: 2pt solid #8698a6; }
+
+.markdown-print-document table {
+  /* Keep the collapsed outer border inside WebKit’s page clipping boundary. */
+  width: calc(100% - 1pt);
+  border-collapse: collapse;
+  font-size: 10pt;
+  line-height: 1.4;
+}
+
+.markdown-print-document thead { display: table-header-group; }
+.markdown-print-document tr { break-inside: avoid; }
+.markdown-print-document th { background: #edf2f5; font-weight: 650; }
+.markdown-print-document th:not([align]) { text-align: start; }
+
+.markdown-print-document :is(td, th) {
+  padding: 0.35em 0.55em;
+  border: 0.5pt solid #b4c0c9;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+/* Long unbroken identifiers can make an automatic table wider than the paper. */
+.markdown-print-document .markdown-print-wide-table { table-layout: fixed; }
+.markdown-print-document .markdown-print-wide-table :is(td, th) { overflow-wrap: anywhere; }
+
+.markdown-print-document .markdown-sketch {
+  width: auto;
+  max-width: 100%;
+  max-height: 170mm;
+  object-fit: contain;
+  break-inside: avoid;
+}
+
+.markdown-print-document .markdown-sketch-status { break-inside: avoid; }
+
 @page {
   size: A4;
   margin: 17mm;
@@ -33,6 +112,7 @@
   body.printing-markdown {
     display: block !important;
     height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -46,52 +126,11 @@
   }
 
   body.printing-markdown > .markdown-print-document {
-    display: block !important;
-    font: 11pt/1.5 system-ui, sans-serif;
-    overflow-wrap: anywhere;
+    position: static;
+    visibility: visible;
+    width: 100%;
+    margin-inline: auto;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
-
-  .markdown-print-document :is(h1, h2, h3, h4, h5, h6) {
-    margin: 1em 0 0.35em;
-    font-weight: 650;
-    line-height: 1.2;
-    break-after: avoid;
-  }
-
-  .markdown-print-document h1 { font-size: 25pt; }
-  .markdown-print-document h2 { font-size: 17pt; }
-  .markdown-print-document h3 { font-size: 13pt; }
-  .markdown-print-document > :first-child { margin-top: 0; }
-
-  .markdown-print-document :is(p, pre, blockquote, ul, ol, table) {
-    margin: 0.65em 0 0.95em;
-    orphans: 3;
-    widows: 3;
-  }
-
-  .markdown-print-document :is(ul, ol) { padding-inline-start: 1.5em; }
-  .markdown-print-document ul { list-style-type: disc; }
-  .markdown-print-document ol { list-style-type: decimal; }
-  .markdown-print-document a { color: #154e78; text-decoration: underline; }
-
-  .markdown-print-document :is(pre, blockquote) {
-    padding: 0.45em 0.85em;
-    background: #f2f5f7;
-  }
-  .markdown-print-document pre { white-space: pre-wrap; }
-  .markdown-print-document blockquote { border-inline-start: 2pt solid #8698a6; }
-  .markdown-print-document table { width: 100%; border-collapse: collapse; }
-  .markdown-print-document tr { break-inside: avoid; }
-  .markdown-print-document th { background: #edf2f5; font-weight: 650; }
-  .markdown-print-document :is(td, th) { padding: 0.35em 0.55em; border: 0.5pt solid #b4c0c9; }
-
-  .markdown-print-document .markdown-sketch {
-    width: auto;
-    max-height: 170mm;
-    break-inside: avoid;
-  }
-
-  .markdown-print-document .markdown-sketch-status { break-inside: avoid; }
 }

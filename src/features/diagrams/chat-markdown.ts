@@ -19,9 +19,13 @@ function createMarkdown(renderImage?: (image: Tokens.Image) => string | undefine
       image: (image) => renderImage?.(image) ?? escapeHtml(image.text),
       link({ href, tokens }) {
         const label = this.parser.parseInline(tokens);
-        return webUrl.test(href)
-          ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
-          : label;
+        if (webUrl.test(href)) {
+          return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        }
+        if (renderImage && href.startsWith("#")) {
+          return `<a data-markdown-fragment="${escapeHtml(href.slice(1))}">${label}</a>`;
+        }
+        return label;
       },
     },
   });
@@ -61,7 +65,7 @@ function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = fa
     const block = parser.parser([token]);
     return block ? `<span data-markdown-line="${start}"></span>${block}` : "";
   }).join("") : parser.parser(tokens);
-  const markers = includeSketches ? ["data-sketch", "data-markdown-line"] : [];
+  const markers = includeSketches ? ["data-sketch", "data-markdown-line", "data-markdown-fragment"] : [];
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "input",
@@ -85,7 +89,35 @@ export function renderMarkdownSketches(content: string, register: (image: Tokens
     const index = register(image);
     return index === undefined ? undefined : `<span data-sketch="${index}"></span>`;
   });
-  return renderMarkdown(parser.lexer(content), parser, true);
+  const template = document.createElement("template");
+  template.innerHTML = renderMarkdown(parser.lexer(content), parser, true);
+
+  const sections = new Map<string, string>();
+  for (const heading of template.content.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    const base = (heading.textContent ?? "").trim().toLowerCase().normalize("NFC")
+      .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "").replace(/\s/g, "-");
+    if (!base) continue;
+    let slug = base;
+    for (let suffix = 1; sections.has(slug); suffix++) slug = `${base}-${suffix}`;
+    // WebKit can export non-ASCII fragment URLs as external links instead of PDF destinations.
+    const ascii = encodeURIComponent(slug).replaceAll("_", "%5F").replaceAll("%", "_");
+    heading.id = `markdown-section-${ascii}`;
+    sections.set(slug, heading.id);
+  }
+
+  for (const link of template.content.querySelectorAll("a[data-markdown-fragment]")) {
+    const fragment = link.getAttribute("data-markdown-fragment")!;
+    link.removeAttribute("data-markdown-fragment");
+    let id: string | undefined;
+    try {
+      id = sections.get(decodeURIComponent(fragment).normalize("NFC"));
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+    }
+    if (id) link.setAttribute("href", "#" + id);
+    else link.replaceWith(...link.childNodes);
+  }
+  return template.innerHTML;
 }
 
 function isContextReplacement(token: Token): token is Tokens.Code {
