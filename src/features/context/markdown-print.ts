@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { paginateMarkdown } from "./markdown-pagination";
 import "./markdown-print.css";
 
 function copyLikeC4Views(preview: HTMLElement, article: HTMLElement) {
@@ -69,6 +70,12 @@ export async function printMarkdown(preview: HTMLElement, filename: string, sign
         table.classList.add("markdown-print-wide-table");
       }
     });
+    const continuous = Array.from(article.childNodes, node => node.cloneNode(true));
+    if (!paginateMarkdown(article)) {
+      // Preserve very tall blocks by letting the browser fragment the continuous copy.
+      article.replaceChildren(...continuous);
+      copyLikeC4Views(preview, article);
+    }
     await invoke("print_markdown");
   } catch (cause) {
     cleanup();
