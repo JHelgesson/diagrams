@@ -28,7 +28,7 @@
     language = "mermaid",
     onCursor,
     nodeNavigation,
-    sourceActions,
+    hideHeader = false,
   }: {
     value: string;
     scrollElement?: HTMLDivElement | null;
@@ -36,7 +36,7 @@
     language?: SourceLanguage;
     onCursor?: (offset: number | undefined) => void;
     nodeNavigation?: Snippet;
-    sourceActions?: Snippet;
+    hideHeader?: boolean;
   } = $props();
 
   let editorElement: HTMLDivElement;
@@ -95,7 +95,7 @@
     onCursor?.(selection.empty && selection.$from.parent.type.name === "codeBlock" ? selection.$from.parentOffset : undefined);
   }
 
-  function resetDiagram() {
+  export function resetSource() {
     closeAutocomplete();
     value = initialValue;
     setEditorContent(initialValue);
@@ -252,7 +252,7 @@
       enableInputRules: false,
       enablePasteRules: false,
       content: `<pre><code>${escapeHtml(value)}</code></pre>`,
-      autofocus: "end",
+      autofocus: language === "markdown" ? false : "end",
       editorProps: {
         attributes: {
           "aria-label": language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Mermaid diagram source",
@@ -294,19 +294,20 @@
 </script>
 
 <Card.Root class="h-full min-h-0 min-w-0 gap-0 rounded-none py-0 shadow-none ring-0">
-  <Card.Header
-    class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
-  >
-    <Card.Title class="text-sm">{language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
-    <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
-      {#if nodeNavigation}{@render nodeNavigation()}{/if}
-      {@render sourceActions?.()}
-      <Button variant="ghost" size="xs" class="rounded-md" onclick={resetDiagram}>
-        <RotateCcwIcon data-icon="inline-start" />
-        Reset
-      </Button>
-    </div>
-  </Card.Header>
+  {#if !hideHeader}
+    <Card.Header
+      class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
+    >
+      <Card.Title class="text-sm">{language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
+      <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
+        {#if nodeNavigation}{@render nodeNavigation()}{/if}
+        <Button variant="ghost" size="xs" class="rounded-md" onclick={resetSource}>
+          <RotateCcwIcon data-icon="inline-start" />
+          Reset
+        </Button>
+      </div>
+    </Card.Header>
+  {/if}
 
   <Card.Content bind:ref={scrollElement} class="min-h-0 min-w-0 flex-1 overflow-auto p-0 [overflow-anchor:none]">
     <div
@@ -346,8 +347,9 @@
 
 <style>
   .mermaid-editor-surface {
-    --mermaid-gutter-width: max(2.25rem, calc(var(--line-number-digits) * .5rem + 1rem));
-    --mermaid-source-line-height: calc(0.78rem * 1.65);
+    --mermaid-gutter-width: calc(max(2.25rem, var(--line-number-digits) * .5rem + 1rem) * var(--editor-text-scale, 1));
+    --mermaid-source-font-size: calc(0.78rem * var(--editor-text-scale, 1));
+    --mermaid-source-line-height: calc(var(--mermaid-source-font-size) * 1.65);
   }
 
   .mermaid-editor-surface::before {
@@ -371,7 +373,7 @@
     min-height: 100%;
     padding: .75rem;
     padding-inline-start: calc(var(--mermaid-gutter-width) + .75rem);
-    font: 0.78rem / var(--mermaid-source-line-height) var(--font-mono);
+    font: var(--mermaid-source-font-size) / var(--mermaid-source-line-height) var(--font-mono);
     outline: none;
     caret-color: var(--primary);
   }
@@ -390,7 +392,7 @@
     color: var(--foreground);
     background: transparent;
     font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: var(--mermaid-source-font-size);
     line-height: var(--mermaid-source-line-height);
     white-space: pre-wrap;
     word-break: normal;
@@ -402,7 +404,7 @@
     width: var(--mermaid-gutter-width);
     padding-inline-end: 0.65rem;
     color: var(--muted-foreground);
-    font-size: 0.65rem;
+    font-size: calc(0.65rem * var(--editor-text-scale, 1));
     line-height: var(--mermaid-source-line-height);
     text-align: end;
     user-select: none;

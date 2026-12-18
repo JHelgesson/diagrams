@@ -37,10 +37,10 @@ function measureScrollPoints(source: HTMLElement, preview: HTMLElement, article:
   return points;
 }
 
-export function syncMarkdownScroll(source: HTMLElement, preview: HTMLElement, article: HTMLElement) {
+export function syncMarkdownScroll(source: HTMLElement, preview: HTMLElement, article: HTMLElement, initialPane: Pane = 0) {
   const panes = [source, preview] as const;
   const knownTop = [source.scrollTop, preview.scrollTop];
-  let from: Pane = 0;
+  let from = initialPane;
   let points: ScrollPoint[] | undefined;
   let frame: number | undefined;
 

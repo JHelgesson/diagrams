@@ -1,13 +1,16 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import BookOpen from "@lucide/svelte/icons/book-open";
   import Download from "@lucide/svelte/icons/download";
   import ImagePlus from "@lucide/svelte/icons/image-plus";
-  import { MediaQuery } from "svelte/reactivity";
+  import Minus from "@lucide/svelte/icons/minus";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Plus from "@lucide/svelte/icons/plus";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { errorMessage, projectsApi, type SaveStatus, type TreeNode } from "@/api/projects";
   import { Button } from "$lib/components/ui/button";
   import * as Command from "$lib/components/ui/command";
   import * as Dialog from "$lib/components/ui/dialog";
-  import { Handle, Pane, PaneGroup } from "$lib/components/ui/resizable";
   import MermaidEditor from "@/features/diagrams/components/mermaid-editor.svelte";
   import type { SourceRange } from "@/features/diagrams/flowchart-source";
   import { isLikeC4 } from "@/features/likec4/files";
@@ -22,8 +25,14 @@
     source?: string;
     saveStatus?: SaveStatus;
   } = $props();
+  const readingPaneId = $props.id();
   const project = getProjectFilesContext();
-  const stacked = new MediaQuery("width < 44rem");
+  const zoomKey = "kumi.markdown.text-zoom";
+  const minimumZoom = 70;
+  const maximumZoom = 200;
+  let zoom = $state(100);
+  let mode = $state<"view" | "edit">("view");
+  let editorOpened = $state(false);
   let saved = $state("");
   let loading = $state(true);
   let loaded = $state(false);
@@ -55,8 +64,22 @@
       && (mountedViews?.assets !== matchingAssets || mountedViews.preview !== preview)));
 
   $effect(() => {
-    if (sourceScroll && previewScroll && previewArticle) return syncMarkdownScroll(sourceScroll, previewScroll, previewArticle);
+    if (sourceScroll && previewScroll && previewArticle) return syncMarkdownScroll(sourceScroll, previewScroll, previewArticle, 1);
   });
+
+  function setMode(next: "view" | "edit") {
+    if (next === "edit") editorOpened = true;
+    mode = next;
+  }
+
+  function setZoom(percent: number) {
+    zoom = Math.max(minimumZoom, Math.min(maximumZoom, percent));
+    try {
+      localStorage.setItem(zoomKey, String(zoom));
+    } catch {
+      // Text zoom remains available when the preference cannot be stored.
+    }
+  }
 
   $effect(() => {
     const paths = sketchKeys;
@@ -193,19 +216,45 @@
     }
   }
 
-  export function revealCode(range: SourceRange, expected: string) {
-    if (loaded && source === expected) sourceEditor?.revealSource(range);
+  export async function revealCode(range: SourceRange, expected: string) {
+    if (!loaded || source !== expected) return;
+    setMode("edit");
+    await tick();
+    if (source === expected) sourceEditor?.revealSource(range);
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey) return;
+    if (event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
+    }
+    if (pickerOpen || !loaded) return;
+    switch (event.key) {
+      case "+":
+      case "=":
+        event.preventDefault();
+        setZoom(zoom + 10);
+        break;
+      case "-":
+        event.preventDefault();
+        setZoom(zoom - 10);
+        break;
+      case "0":
+        event.preventDefault();
+        setZoom(100);
+        break;
     }
   }
 
   onMount(() => {
     mounted = true;
+    try {
+      const stored = Number(localStorage.getItem(zoomKey));
+      if (stored >= minimumZoom && stored <= maximumZoom) zoom = stored;
+    } catch {
+      // Use the default text size when preferences are unavailable.
+    }
     const unregister = project.registerContextEditor(
       flush,
       () => loaded && (source !== saved || Boolean(savePromise)),
@@ -254,40 +303,62 @@
   {/if}
 
   {#if loaded}
-    <PaneGroup class="min-h-0 flex-1" direction={stacked.current ? "vertical" : "horizontal"}
-      autoSaveId={stacked.current ? "markdown-workspace-stacked" : "markdown-workspace"}>
-      <Pane defaultSize={48} minSize={25} class="min-h-0 min-w-0">
-        <MermaidEditor bind:this={sourceEditor} bind:scrollElement={sourceScroll} bind:value={source} initialValue={saved} language="markdown">
-          {#snippet sourceActions()}
-            <Button size="xs" variant="ghost" title="Insert sketch" aria-label="Insert sketch" onclick={() => pickerOpen = true}>
-              <ImagePlus aria-hidden="true" />
-              <span class="hidden sm:inline">Insert sketch</span>
-            </Button>
-          {/snippet}
-        </MermaidEditor>
-      </Pane>
-      <Handle withHandle aria-label="Resize Markdown editor and preview" aria-orientation={stacked.current ? "horizontal" : "vertical"}
-        class="z-20 w-2 shrink-0 data-[direction=vertical]:h-2 [&>div]:bg-muted-foreground/45 hover:[&>div]:bg-primary" />
-      <Pane defaultSize={52} minSize={25} class="flex min-h-0 min-w-0 flex-col">
-        <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 text-sm font-medium">
-          <span class="truncate">Markdown preview</span>
+    <div class="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-1.5">
+      <div role="group" aria-label="Markdown mode" class="bg-muted inline-flex items-center gap-0.5 rounded-lg p-0.5">
+        <Button size="xs" variant="ghost" aria-pressed={mode === "view"} aria-controls={readingPaneId}
+          class="rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm" onclick={() => setMode("view")}>
+          <BookOpen aria-hidden="true" /> View
+        </Button>
+        <Button size="xs" variant="ghost" aria-pressed={mode === "edit"}
+          class="rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm" onclick={() => setMode("edit")}>
+          <Pencil aria-hidden="true" /> Edit
+        </Button>
+      </div>
+      <div class="flex items-center gap-2">
+        <div role="group" aria-label="Markdown text zoom" class="inline-flex items-center rounded-md border">
+          <Button size="icon-xs" variant="ghost" class="rounded-md" aria-label="Decrease Markdown text size" title="Decrease text size"
+            disabled={zoom <= minimumZoom} onclick={() => setZoom(zoom - 10)}><Minus aria-hidden="true" /></Button>
+          <Button size="xs" variant="ghost" class="min-w-11 rounded-md px-1 tabular-nums" aria-label={`Reset Markdown text size, currently ${zoom}%`} title="Reset text size"
+            onclick={() => setZoom(100)}>{zoom}%</Button>
+          <Button size="icon-xs" variant="ghost" class="rounded-md" aria-label="Increase Markdown text size" title="Increase text size"
+            disabled={zoom >= maximumZoom} onclick={() => setZoom(zoom + 10)}><Plus aria-hidden="true" /></Button>
+        </div>
+        {#if mode === "edit"}
+          <Button size="xs" variant="ghost" title="Insert sketch" aria-label="Insert sketch" onclick={() => pickerOpen = true}>
+            <ImagePlus aria-hidden="true" /><span class="hidden sm:inline">Insert sketch</span>
+          </Button>
+          <Button size="xs" variant="ghost" title="Reset source" aria-label="Reset Markdown source" onclick={() => sourceEditor?.resetSource()}>
+            <RotateCcw aria-hidden="true" /><span class="hidden sm:inline">Reset</span>
+          </Button>
+        {:else}
           <Button size="xs" variant="ghost" class="shrink-0" title="Export PDF" aria-label="Export PDF"
             disabled={renderingSketches || exporting} onclick={exportPdf}>
             <Download aria-hidden="true" />
             <span class="hidden sm:inline">Export PDF</span>
           </Button>
-        </div>
-        {#if exportError}
-          <p class="text-destructive border-b px-3 py-2 text-xs" role="alert">{exportError}</p>
         {/if}
-        <div bind:this={previewScroll} class="min-h-0 flex-1 overflow-auto p-4 [overflow-anchor:none] sm:p-6">
-          <article aria-label="Markdown preview" aria-busy={renderingSketches} bind:this={previewArticle}
-            class="prose dark:prose-invert prose-sm prose-pre:bg-muted prose-pre:text-foreground max-w-3xl wrap-anywhere">
-            {@html html}
-          </article>
+      </div>
+    </div>
+    {#if exportError && mode === "view"}
+      <p class="text-destructive border-b px-3 py-2 text-xs" role="alert">{exportError}</p>
+    {/if}
+    <!-- A hidden pane keeps its layout for scroll mapping and preserves the editor's undo history. -->
+    <div class="relative min-h-0 flex-1">
+      {#if editorOpened}
+        <div class="absolute inset-0" class:invisible={mode !== "edit"} inert={mode !== "edit"} style:--editor-text-scale={zoom / 100}>
+          <MermaidEditor bind:this={sourceEditor} bind:scrollElement={sourceScroll} bind:value={source}
+            initialValue={saved} language="markdown" hideHeader />
         </div>
-      </Pane>
-    </PaneGroup>
+      {/if}
+      <div id={readingPaneId} bind:this={previewScroll} class="absolute inset-0 overflow-auto px-5 py-5 [overflow-anchor:none] sm:px-8 sm:py-7"
+        class:invisible={mode !== "view"} inert={mode !== "view"}>
+        <article aria-label="Markdown preview" aria-busy={renderingSketches} bind:this={previewArticle}
+          style:font-size={`calc(0.875rem * ${zoom / 100})`}
+          class="prose dark:prose-invert prose-sm prose-pre:bg-muted prose-pre:text-foreground mx-auto max-w-[75ch] wrap-anywhere">
+          {@html html}
+        </article>
+      </div>
+    </div>
   {:else if loading}
     <div class="text-muted-foreground grid flex-1 place-content-center text-sm" role="status">Loading Markdown…</div>
   {/if}
