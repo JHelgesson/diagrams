@@ -42,6 +42,11 @@ export interface DiagramChatExchange {
   contextTarget?: ContextDocument;
 }
 
+export interface ChatTranscript {
+  current: DiagramChatExchange[];
+  recovered: DiagramChatExchange[][];
+}
+
 export const settingsApi = {
   get: () => invoke<AppSettings>("get_settings"),
   save: (settings: AiSettings, apiKey?: string) =>
@@ -62,7 +67,7 @@ export const aiApi = {
   generateDiagram: (description: string) =>
     invoke<string>("generate_diagram", { description }),
   getDiagramChatHistory: (project: string, path: string) =>
-    invoke<DiagramChatExchange[]>("get_diagram_chat_history", { project, path }),
+    invoke<ChatTranscript>("get_diagram_chat_history", { project, path }),
   chatAboutDiagram: (
     project: string, path: string, source: string, question: string, mode: DiagramChatMode,
     contextPaths: string[], contextTarget?: string, referencePaths?: string[],

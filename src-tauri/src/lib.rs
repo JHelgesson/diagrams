@@ -18,6 +18,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
+            if let Err(error) = commands::recover_history(app.handle()) {
+                eprintln!("{}", error.message);
+            }
             shell::setup(app)?;
             Ok(())
         })

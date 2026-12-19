@@ -165,9 +165,9 @@
 </script>
 
 <Card.Root class={compact
-  ? "h-full min-h-56 min-w-0 gap-0 rounded-lg border py-0 shadow-none ring-0"
-  : "h-full min-h-0 min-w-0 gap-0 rounded-none py-0 shadow-none ring-0"}>
-  <Card.Header class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!">
+  ? "workspace-surface h-full min-h-56 gap-0 py-0 shadow-none ring-0"
+  : "workspace-surface h-full min-h-0 gap-0 py-0 shadow-none ring-0"}>
+  <Card.Header class="surface-header flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!">
     <Card.Title class="text-sm">{title}</Card.Title>
     {#if !compact && onToggleEditor}
     <div class="flex items-center gap-2">
@@ -208,11 +208,11 @@
   {@render nodeActions?.()}
 
   <Card.Content
-    class="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-muted/20 p-0"
+    class="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-[var(--canvas)] p-0"
     style={config.common.background === "white" ? "background-color: white" : undefined}
   >
     <div
-      class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:18px_18px]"
+      class="canvas-grid pointer-events-none absolute inset-0"
     ></div>
 
     {#if renderError}

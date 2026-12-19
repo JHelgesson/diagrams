@@ -19,6 +19,7 @@
   import { parseChatMarkdown, parseContextResponse, type ChatPart, type ProposalIssue } from "../chat-markdown";
   import type { ResolvedDiagramConfig } from "../diagram-config";
   import ChatContextPicker from "@/features/context/chat-context-picker.svelte";
+  import RecoveredChats from "@/features/context/recovered-chats.svelte";
   import ChatAnswer from "@/features/context/chat-answer.svelte";
   import ContextChangeReview from "@/features/context/context-change-review.svelte";
   import { contextFolders } from "@/features/context/context-scope";
@@ -111,6 +112,7 @@
   let pending = $state(false);
   let loading = $state(true);
   let historyError = $state("");
+  let recovered = $state.raw<DiagramChatExchange[][]>([]);
   let applying = $state(false);
   let checkingExample = $state(false);
   let error = $state("");
@@ -250,7 +252,10 @@
     loading = true;
     historyError = "";
     historyLoad = aiApi.getDiagramChatHistory(projectName, diagramPath)
-      .then(showHistory)
+      .then(async (transcript) => {
+        await showHistory(transcript.current);
+        recovered = transcript.recovered;
+      })
       .catch((cause) => { historyError = errorMessage(cause); })
       .finally(() => {
         historyLoad = undefined;
@@ -388,12 +393,13 @@
 
 {#snippet chatPanel()}
   <aside class="flex min-h-0 min-w-0 flex-1" aria-label="Diagram chat">
-    <Card.Root class="flex min-h-0 min-w-0 flex-1 gap-0 rounded-none py-0 shadow-none ring-0">
-      <Card.Header class="flex h-9 shrink-0 items-center justify-between border-b px-3 py-0 pb-0!">
+    <Card.Root class="workspace-surface flex min-h-0 flex-1 gap-0 py-0 shadow-none ring-0">
+      <Card.Header class="surface-header flex h-10 shrink-0 items-center justify-between border-b px-3 py-0 pb-0!">
         <Card.Title class="flex items-center gap-2 text-sm"><MessageSquareIcon class="size-4" />Diagram chat</Card.Title>
         <Button size="icon-xs" variant="ghost" onclick={onClose} aria-label="Close diagram chat"><XIcon /></Button>
       </Card.Header>
 
+      <RecoveredChats threads={recovered} />
       <div bind:this={transcript} class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" role="log" aria-label="Conversation">
         {#if historyError}
           <div class="grid gap-2">
@@ -410,7 +416,7 @@
             "w-fit min-w-0 rounded-2xl border px-3 py-2.5",
             turn.role === "user"
               ? "border-primary/20 bg-primary/12 ml-auto max-w-[86%] rounded-br-sm"
-              : "border-border/65 bg-muted/75 mr-auto max-w-[94%] rounded-bl-sm",
+              : "border-border/80 bg-muted/55 mr-auto max-w-[94%] rounded-bl-sm",
           ]}>
             <p class="text-muted-foreground mb-1 text-[0.65rem] font-semibold">{turn.role === "user" ? "You" : "AI"}</p>
             {#if turn.role === "user"}
@@ -478,7 +484,7 @@
         {/if}
       </div>
 
-      <form class="grid gap-2 border-t p-3" onsubmit={send}>
+      <form class="surface-header grid gap-2 border-t p-3" onsubmit={send}>
         {#if error}<p class="text-destructive text-xs" role="alert">{error}</p>{/if}
         {#if applied}<p class="text-muted-foreground text-xs" role="status">{applied}</p>{/if}
         {#if nodeContext}

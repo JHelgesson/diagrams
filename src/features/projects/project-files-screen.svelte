@@ -111,7 +111,9 @@
 {#if project.contextEditor}
   <DiagramHeader filePath={project.contextEditor} saveStatus={markdownStatus} onCloseFile={project.closeContextFile} />
   {#key project.contextEditor}
-    <ContextEditor path={project.contextEditor} bind:saveStatus={markdownStatus} />
+    <div class="workbench flex min-h-0 min-w-0 flex-1">
+      <ContextEditor path={project.contextEditor} bind:saveStatus={markdownStatus} />
+    </div>
   {/key}
 {:else}
   <ProjectHeader

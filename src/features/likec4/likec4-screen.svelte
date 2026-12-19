@@ -228,7 +228,9 @@
 {#if project.contextEditor}
   <DiagramHeader filePath={project.contextEditor} saveStatus={markdownStatus} onCloseFile={project.closeContextFile} />
   {#key project.contextEditor}
-    <ContextEditor path={project.contextEditor} bind:saveStatus={markdownStatus} />
+    <div class="workbench flex min-h-0 min-w-0 flex-1">
+      <ContextEditor path={project.contextEditor} bind:saveStatus={markdownStatus} />
+    </div>
   {/key}
 {:else}
   <DiagramHeader filePath={path} saveStatus={status} chatLabel="Model chat" chatOpen={session?.open}
@@ -236,7 +238,7 @@
     onChat={session ? () => { if (session) session.open = !session.open; } : undefined}
     onHistory={session ? () => chat?.history() : undefined} />
 {/if}
-<section class={project.contextEditor ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"} aria-label="LikeC4 workspace">
+<section class={project.contextEditor ? "hidden" : "workbench flex min-h-0 min-w-0 flex-1 flex-col gap-2"} aria-label="LikeC4 workspace">
   {#if loadError || saveError}
     <div role="alert" class="bg-destructive/5 flex items-center gap-2 border-b px-3 py-2 text-xs">
       <span class="text-destructive flex-1">{loadError || saveError}</span>
@@ -267,8 +269,8 @@
           </Pane>
           <Handle withHandle aria-label="Resize LikeC4 editor and preview" aria-orientation={stacked.current ? "horizontal" : "vertical"}
             class="z-20 w-2 shrink-0 data-[direction=vertical]:h-2 [&>div]:bg-muted-foreground/45 hover:[&>div]:bg-primary" />
-          <Pane defaultSize={60} minSize={25} class="flex min-h-0 min-w-0 flex-col">
-            <div class="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-xs">
+          <Pane defaultSize={60} minSize={25} class="workspace-surface flex min-h-0 flex-col">
+            <div class="surface-header flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs">
               <Boxes class="text-primary size-4 shrink-0" />
               <span class="min-w-0 truncate font-semibold" title={folder}>{folder.split("/").at(-1) || projectName}</span>
               {#if busy}<span class="text-muted-foreground" role="status">Updating…</span>{/if}

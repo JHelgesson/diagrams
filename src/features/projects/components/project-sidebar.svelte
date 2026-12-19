@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
+  import { resolve } from "$app/paths";
   import Check from "@lucide/svelte/icons/check";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import FileText from "@lucide/svelte/icons/file-text";
@@ -14,6 +15,8 @@
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
+  import ProductMark from "$lib/components/product-mark.svelte";
+  import { productName } from "$lib/product";
   import * as ContextMenu from "$lib/components/ui/context-menu";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -92,7 +95,7 @@
 </script>
 
 <Sidebar.Root collapsible="offcanvas" class="border-sidebar-border border-r">
-  <Sidebar.Header class="h-11 shrink-0 justify-center border-b px-2 py-0">
+  <Sidebar.Header class="h-12 shrink-0 justify-center border-b px-2 py-0">
     <ContextMenu.Root>
       <ContextMenu.Trigger>
         <DropdownMenu.Root>
@@ -204,7 +207,20 @@
     </div>
   </Sidebar.Content>
 
-  <Sidebar.Footer class="border-sidebar-border border-t p-1.5">
+  <Sidebar.Footer class="border-sidebar-border flex-row items-center justify-between gap-1 border-t px-2 py-1.5">
+    <Button
+      href={resolve("/")}
+      onclick={event => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        void project.switchProject();
+      }}
+      variant="ghost" size="sm" class="min-w-0 justify-start gap-1.5 px-1.5 text-xs"
+      aria-label={`${productName} projects`} title="All projects"
+    >
+      <ProductMark class="size-6" />
+      <span class="truncate font-semibold">{productName}</span>
+    </Button>
     <Button
       href={project.settingsHref()}
       onclick={event => {
@@ -213,11 +229,11 @@
         void project.openSettings();
       }}
       variant="ghost"
-      size="sm"
-      class="w-full justify-start rounded-md text-xs"
+      size="icon-sm"
+      aria-label="Settings"
+      title="Settings"
     >
-      <Settings class="text-muted-foreground" />
-      Settings
+      <Settings class="text-muted-foreground" aria-hidden="true" />
     </Button>
   </Sidebar.Footer>
 </Sidebar.Root>

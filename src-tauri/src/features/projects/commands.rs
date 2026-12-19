@@ -18,17 +18,23 @@ pub(crate) fn service(app: &AppHandle) -> Result<ProjectService, ProjectError> {
     ProjectService::new(home.join(".kumi-diagrams"))
 }
 
+pub(crate) fn recover_history(app: &AppHandle) -> Result<(), ProjectError> {
+    let local_data = app.path().app_local_data_dir()
+        .map_err(|error| ProjectError::io("resolve local data directory", error))?;
+    crate::features::history_recovery::recover(&service(app)?, &local_data)
+}
+
 fn version_history(
     app: &AppHandle,
     project: &str,
     path: &str,
 ) -> Result<VersionHistory, ProjectError> {
-    let diagram = service(app)?.visual_file(project, path)?;
+    let diagram = service(app)?.visual_identity(project, path)?;
     let local_data = app
         .path()
         .app_local_data_dir()
         .map_err(|error| ProjectError::io("resolve version history directory", error))?;
-    VersionHistory::new(local_data.join("diagram-versions"), &diagram)
+    Ok(VersionHistory::new(local_data.join("diagram-versions"), diagram.id))
 }
 
 #[tauri::command]

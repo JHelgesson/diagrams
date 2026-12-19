@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { errorMessage, type DiagramVersion } from "@/api/projects";
-import type { DiagramChatExchange } from "@/api/settings";
+import type { ChatTranscript, DiagramChatExchange } from "@/api/settings";
 import type { Sources } from "./analysis";
 
 export type Mode = "ask" | "propose" | "context";
@@ -16,6 +16,7 @@ export class ModelSession {
   loading = $state(false);
   error = $state("");
   exchanges = $state.raw<DiagramChatExchange[]>([]);
+  recovered = $state.raw<DiagramChatExchange[][]>([]);
   draft = $state("");
   mode = $state<Mode>("ask");
   target = $state("");
@@ -31,9 +32,10 @@ export class ModelSession {
     const seq = ++this.sequence;
     this.loading = true;
     try {
-      const turns = await invoke<DiagramChatExchange[]>("likec4_chat_history",this.args);
+      const transcript = await invoke<ChatTranscript>("likec4_chat_history",this.args);
       if (seq === this.sequence) {
-        this.exchanges = turns;
+        this.exchanges = transcript.current;
+        this.recovered = transcript.recovered;
         this.error = "";
       }
     } catch (e) { this.error = errorMessage(e); }

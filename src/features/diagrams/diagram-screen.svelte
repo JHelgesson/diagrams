@@ -251,10 +251,10 @@
   </Sheet.Content>
 </Sheet.Root>
 
-<div class="bg-muted/30 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+<div class="workbench flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
   {#if error && !markdownPath}
     <div
-      class="border-destructive/30 bg-destructive/5 text-destructive m-2 flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs"
+      class="border-destructive/30 bg-destructive/5 text-destructive flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs"
       role="alert"
     >
       <span>{error}</span>

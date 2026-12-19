@@ -12,6 +12,7 @@
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
   import { contextFolders } from "@/features/context/context-scope";
   import ChatContextPicker from "@/features/context/chat-context-picker.svelte";
+  import RecoveredChats from "@/features/context/recovered-chats.svelte";
   import ChatAnswer from "@/features/context/chat-answer.svelte";
   import ContextChangeReview from "@/features/context/context-change-review.svelte";
   import { renderMarkdownPreview, parseContextResponse } from "@/features/diagrams/chat-markdown";
@@ -120,13 +121,16 @@
   <Handle withHandle aria-label="Resize model chat" aria-orientation={stacked ? "horizontal" : "vertical"}
     class="z-20 w-2 shrink-0 data-[direction=vertical]:h-2 [&>div]:bg-muted-foreground/45 hover:[&>div]:bg-primary" />
   <Pane order={2} defaultSize={stacked ? 45 : 30} minSize={stacked ? 35 : 22} maxSize={60} class="min-h-0 min-w-0">
-    <aside class="flex h-full min-h-0 flex-col text-xs" aria-label="Model chat">
-      <div class="flex h-9 shrink-0 items-center gap-2 border-b px-3">
+    <aside class="workspace-surface flex h-full min-h-0 flex-col text-xs" aria-label="Model chat">
+      <div class="surface-header flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <Boxes class="text-primary size-4 shrink-0" />
         <strong class="truncate">{modelName}</strong>
         <span class="text-muted-foreground shrink-0" title={Object.keys(sources).join("\n")}>{Object.keys(sources).length} model files</span>
         <Button size="icon-xs" variant="ghost" class="ml-auto" aria-label="Close model chat" onclick={() => session.open = false}><X /></Button>
       </div>
+      {#key session}
+        <RecoveredChats threads={session.recovered} />
+      {/key}
       <div class="min-h-0 flex-1 space-y-3 overflow-auto p-3" bind:this={transcript}>
         {#if !turns.length && !busy}
           <p class="text-muted-foreground leading-relaxed">Ask about the whole model or propose changes across files. The selected AI provider receives all model sources, the current file and view, selected Markdown and recent conversation.</p>
@@ -141,7 +145,7 @@
               </p>
             {/if}
           </div>
-          <div class="bg-muted/75 max-w-[95%] space-y-2 rounded-2xl rounded-bl-sm border px-3 py-2.5">
+          <div class="bg-muted/55 max-w-[95%] space-y-2 rounded-2xl rounded-bl-sm border px-3 py-2.5">
             <p class="text-muted-foreground text-[0.65rem] font-semibold">AI</p>
             <ChatAnswer html={item.html} paths={item.turn.contextPaths}
               class="prose prose-sm dark:prose-invert prose-pre:max-h-56 prose-pre:overflow-auto prose-h1:text-base prose-h2:text-sm prose-li:my-1 max-w-none overflow-x-auto text-xs leading-relaxed wrap-anywhere" />
@@ -201,7 +205,7 @@
           <p role="status" class="text-muted-foreground">Reading the model…</p>
         {/if}
       </div>
-      <form class="grid max-h-[75%] shrink-0 gap-2 overflow-auto border-t p-3" onsubmit={event => {event.preventDefault(); void send();}}>
+      <form class="surface-header grid max-h-[75%] shrink-0 gap-2 overflow-auto border-t p-3" onsubmit={event => {event.preventDefault(); void send();}}>
         {#if session.error}<p role="alert" class="text-destructive">{session.error}</p>{/if}
         <div class="bg-muted flex w-fit flex-wrap gap-0.5 rounded-lg p-1">
           {#each modes as mode}

@@ -1,9 +1,6 @@
-# KumiDiagrams
+# Thunkloom
 
-KumiDiagrams is a desktop application for creating and organizing Mermaid diagrams, LikeC4 models, Excalidraw drawings and Markdown documents. It combines SvelteKit, Tauri, and a local Rust backend, so diagram editing feels like a native app while your diagrams remain plain text files inside project folders.
-
-<img width="1264" height="804" alt="CleanShot 2026-07-05 at 13 23 22" src="https://github.com/user-attachments/assets/a7d7bdc6-81bf-47cd-8811-c719761e6c52" />
-<img width="1264" height="806" alt="CleanShot 2026-07-05 at 13 23 09" src="https://github.com/user-attachments/assets/5a7f43cd-5e32-4033-8ac0-93b5346e4800" />
+Thunkloom is a local workspace for Mermaid diagrams, LikeC4 models, Excalidraw drawings and Markdown documents. It is a modified fork of [KumiDiagrams](https://github.com/kumi-stack/diagrams), built with SvelteKit, Tauri and Rust.
 
 
 ## Features
@@ -41,16 +38,10 @@ To run the project from source, you need:
 
 ## Install From DMG
 
-1. Download `KumiDiagrams.dmg` from the project release.
+1. Download the Thunkloom DMG for your Mac.
 2. Open the `.dmg` file.
-3. Move `KumiDiagrams.app` to the `Applications` folder.
-4. If macOS blocks the app clear quarantine attributes:
-
-   ```bash
-   xattr -c /Applications/KumiDiagrams.app/
-   ```
-
-5. Launch the app from Launchpad or from the `Applications` folder.
+3. Move `Thunkloom.app` to the `Applications` folder.
+4. Open Thunkloom from the `Applications` folder.
 
 ## Manual Installation
 
@@ -109,4 +100,4 @@ Open **Chat** in an existing diagram to ask questions or request changes. Each m
 
 ## Project Data
 
-KumiDiagrams stores diagrams as `.mmd` files. Project appearance configuration is stored in `.kumi-diagrams.json` inside the project directory. This makes diagrams easy to keep in Git, edit manually, and move between machines without being locked into the app.
+Thunkloom stores project documents in `~/.kumi-diagrams`. Project appearance configuration is stored in `.kumi-diagrams.json` inside the project directory. The app keeps the original bundle identifier so it can also open the local chat and snapshot data from KumiDiagrams.

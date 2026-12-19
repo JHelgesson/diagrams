@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { productName } from "$lib/product";
   import LikeC4Screen from "@/features/likec4/likec4-screen.svelte";
   import { isLikeC4 } from "@/features/likec4/files";
   import DrawingScreen from "@/features/drawings/drawing-screen.svelte";
@@ -11,7 +12,7 @@
 </script>
 
 <svelte:head>
-  <title>{diagramPath} | Diagram Studio</title>
+  <title>{diagramPath} | {productName}</title>
   <meta
     name="description"
     content={`Edit ${diagramPath} in ${projectName}.`}

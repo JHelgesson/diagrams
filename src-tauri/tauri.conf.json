@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "KumiDiagrams",
+  "productName": "Thunkloom",
   "version": "0.4.0",
   "identifier": "com.kumistack.diagrams",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "KumiDiagrams",
+        "title": "Thunkloom",
         "width": 1280,
         "height": 820,
         "minWidth": 720,

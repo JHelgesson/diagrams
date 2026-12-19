@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { productName } from "$lib/product";
   import { listen } from "@tauri-apps/api/event";
   import FilePlusIcon from "@lucide/svelte/icons/file-plus-2";
   import { onMount } from "svelte";
@@ -92,7 +93,7 @@
 </script>
 
 <svelte:head>
-  <title>New diagram | Diagram Studio</title>
+  <title>New diagram | {productName}</title>
 </svelte:head>
 
 <main class="bg-sidebar min-h-svh p-4">

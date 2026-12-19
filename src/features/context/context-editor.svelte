@@ -331,7 +331,7 @@
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
-<section class="bg-background flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Markdown workspace">
+<section class="workspace-surface flex min-h-0 flex-1 flex-col" aria-label="Markdown workspace">
   {#if error}
     <div class="bg-destructive/5 flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <p class="text-destructive flex-1 text-xs" role="alert">{error}</p>
@@ -345,7 +345,7 @@
   {/if}
 
   {#if loaded}
-    <div class="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-1.5">
+    <div class="surface-header flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-1.5">
       <div role="group" aria-label="Markdown mode" class="bg-muted inline-flex items-center gap-0.5 rounded-lg p-0.5">
         <Button size="xs" variant="ghost" aria-pressed={mode === "view"} aria-controls={readingPaneId}
           class="rounded-md px-2.5 aria-pressed:bg-background aria-pressed:shadow-sm" onclick={() => setMode("view")}>

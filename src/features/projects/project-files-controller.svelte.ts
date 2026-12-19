@@ -1,5 +1,6 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
+import { productName } from "$lib/product";
 import {
   errorMessage,
   projectsApi,
@@ -387,7 +388,7 @@ export class ProjectFilesController {
                   this.dialog.parentPath,
                   name,
                   this.dialog.kind,
-                  drawing ? JSON.stringify({ type: "excalidraw", version: 2, source: "KumiDiagrams", elements: [], appState: {}, files: {} }) : undefined,
+                  drawing ? JSON.stringify({ type: "excalidraw", version: 2, source: productName, elements: [], appState: {}, files: {} }) : undefined,
                 ),
                 warning: "",
               };

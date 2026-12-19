@@ -1,5 +1,5 @@
 use super::{
-    chat_history::ChatHistory,
+    chat_history::{ChatHistory, ChatTranscript},
     diagram_chat,
     error::AiError,
     model::{ChatMessage, ChatRole, DiagramChatExchange, DiagramChatMode, OllamaModel},
@@ -61,8 +61,8 @@ pub fn get_diagram_chat_history(
     app: AppHandle,
     project: String,
     path: String,
-) -> Result<Vec<DiagramChatExchange>, AiError> {
-    diagram_history(&app, &project, &path)?.read()
+) -> Result<ChatTranscript, AiError> {
+    diagram_history(&app, &project, &path)?.transcript()
 }
 
 #[tauri::command]
@@ -170,7 +170,10 @@ pub async fn chat_about_diagram(
 
 fn diagram_history(app: &AppHandle, project: &str, path: &str) -> Result<ChatHistory, AiError> {
     let diagram = project_service(app)
-        .and_then(|service| service.diagram_file(project, path))
+        .and_then(|service| {
+            service.diagram_file(project, path)?;
+            service.visual_identity(project, path)
+        })
         .map_err(|error| AiError::new(error.code, error.message))?;
     let directory = app.path().app_local_data_dir().map_err(|error| {
         AiError::new(
@@ -178,7 +181,7 @@ fn diagram_history(app: &AppHandle, project: &str, path: &str) -> Result<ChatHis
             format!("Could not locate the chat history directory: {error}"),
         )
     })?;
-    ChatHistory::for_diagram(&directory.join("diagram-chats"), &diagram)
+    Ok(ChatHistory::new(&directory.join("diagram-chats"), diagram.id))
 }
 
 fn load_settings(app: &AppHandle) -> Result<AppSettings, AiError> {
@@ -250,14 +253,14 @@ where
     clean_mermaid_response(&response)
 }
 fn model_history(app: &AppHandle, project: &str, config: &str) -> Result<ChatHistory, AiError> {
-    let dir = project_service(app)
-        .and_then(|service| service.model_directory(project, config))
+    let model = project_service(app)
+        .and_then(|service| service.model_identity(project, config))
         .map_err(|e| AiError::new(e.code, e.message))?;
     let storage = app
         .path()
         .app_local_data_dir()
         .map_err(|e| AiError::new("modelHistory", e.to_string()))?;
-    ChatHistory::for_diagram(&storage.join("likec4-chats"), &dir)
+    Ok(ChatHistory::new(&storage.join("likec4-chats"), model.id))
 }
 
 #[tauri::command]
@@ -265,10 +268,11 @@ pub fn likec4_chat_history(
     app: AppHandle,
     project: String,
     config: String,
-) -> Result<Vec<DiagramChatExchange>, AiError> {
-    model_history(&app, &project, &config)?
-        .read()
-        .map(super::model_chat::display_history)
+) -> Result<ChatTranscript, AiError> {
+    let mut transcript = model_history(&app, &project, &config)?.transcript()?;
+    transcript.current = super::model_chat::display_history(transcript.current);
+    transcript.recovered = transcript.recovered.into_iter().map(super::model_chat::display_history).collect();
+    Ok(transcript)
 }
 
 #[tauri::command]

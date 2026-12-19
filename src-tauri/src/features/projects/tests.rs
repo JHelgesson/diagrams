@@ -493,9 +493,8 @@ fn drawings_round_trip_in_subfolders_and_keep_history_across_writes_and_renames(
     let history = |path| {
         VersionHistory::new(
             temp.path().join("snapshots"),
-            &service.visual_file(project, path).unwrap(),
+            service.visual_identity(project, path).unwrap().id,
         )
-        .unwrap()
     };
     history(path)
         .checkpoint(empty.into(), VersionReason::Manual)

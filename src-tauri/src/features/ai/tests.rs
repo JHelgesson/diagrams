@@ -441,10 +441,14 @@ fn likec4_messages_have_the_whole_model_scope_and_separate_edit_modes() {
 fn likec4_conversations_follow_directory_identity_not_file_or_folder_names() {
     use super::{chat_history::ChatHistory, model::DiagramChatExchange};
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("model");
+    let projects = temp.path().join("projects");
+    let service = crate::features::projects::service::ProjectService::new(projects.clone()).unwrap();
+    service.create_project("Example").unwrap();
+    service.create_likec4_model("Example", "", "model").unwrap();
+    let config = "model/likec4.config.json";
+    let dir = projects.join("Example/model");
     let storage = temp.path().join("history");
-    std::fs::create_dir(&dir).unwrap();
-    let history = ChatHistory::for_diagram(&storage, &dir).unwrap();
+    let history = ChatHistory::new(&storage, service.model_identity("Example", config).unwrap().id);
     history
         .append(DiagramChatExchange {
             question: "Test".into(),
@@ -456,18 +460,14 @@ fn likec4_conversations_follow_directory_identity_not_file_or_folder_names() {
             context_target: None,
         })
         .unwrap();
-    let moved = temp.path().join("renamed");
+    let moved = projects.join("Example/renamed");
     std::fs::rename(&dir, &moved).unwrap();
-    std::fs::create_dir(&dir).unwrap();
-    assert!(ChatHistory::for_diagram(&storage, &dir)
-        .unwrap()
-        .read()
-        .unwrap()
-        .is_empty());
-    let turns = ChatHistory::for_diagram(&storage, &moved)
-        .unwrap()
-        .read()
-        .unwrap();
+    let id = service.model_identity("Example", "renamed/likec4.config.json").unwrap().id;
+    let turns = ChatHistory::new(&storage, id).read().unwrap();
+
+    service.create_likec4_model("Example", "", "model").unwrap();
+    let other = service.model_identity("Example", config).unwrap().id;
+    assert!(ChatHistory::new(&storage, other).read().unwrap().is_empty());
     assert_eq!(turns[0].question, "Test");
     assert_eq!(
         serde_json::to_value(&turns[0]).unwrap()["contextPaths"][0],

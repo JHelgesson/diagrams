@@ -1,14 +1,13 @@
 use super::error::ProjectError;
-use crate::utils::file_identity::path_identity;
+use crate::utils::json_file;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File},
-    io::{self, BufReader, BufWriter, Write},
-    path::{Path, PathBuf},
+    collections::BTreeSet,
+    path::PathBuf,
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tempfile::NamedTempFile;
+use uuid::Uuid;
 
 static VERSION_WRITES: Mutex<()> = Mutex::new(());
 
@@ -29,103 +28,70 @@ pub struct DiagramVersion {
     pub source: String,
 }
 
+#[derive(Default, Deserialize, Serialize)]
+struct StoredVersions {
+    versions: Vec<DiagramVersion>,
+    imported: BTreeSet<String>,
+}
+
 pub struct VersionHistory {
-    directory: PathBuf,
     path: PathBuf,
 }
 
 impl VersionHistory {
-    pub fn new(directory: PathBuf, diagram: &Path) -> Result<Self, ProjectError> {
-        let id =
-            path_identity(diagram).map_err(|error| ProjectError::io("identify diagram", error))?;
-        let path = directory.join(format!("{id}.json"));
-        Ok(Self { directory, path })
+    pub fn new(directory: PathBuf, id: Uuid) -> Self {
+        Self { path: directory.join("stable").join(format!("{id}.json")) }
+    }
+
+    fn stored(&self) -> Result<StoredVersions, ProjectError> {
+        json_file::read_or_default(&self.path)
+            .map_err(|error| ProjectError::io("read version history", error))
     }
 
     pub fn read(&self) -> Result<Vec<DiagramVersion>, ProjectError> {
-        match File::open(&self.path) {
-            Ok(file) => serde_json::from_reader(BufReader::new(file))
-                .map_err(|error| ProjectError::io("read version history", error)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(error) => Err(ProjectError::io("open version history", error)),
-        }
+        Ok(self.stored()?.versions)
     }
 
     pub fn checkpoint(&self, source: String, reason: VersionReason) -> Result<(), ProjectError> {
-        let _lock = VERSION_WRITES
-            .lock()
-            .map_err(|error| ProjectError::io("lock version history", error))?;
-        let mut history = self.read()?;
-        let id = history.last().map_or(1, |version| version.id + 1);
-        history.push(DiagramVersion {
-            id,
-            created_at: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+        let _lock = VERSION_WRITES.lock().map_err(|error| ProjectError::io("lock version history", error))?;
+        let mut stored = self.stored()?;
+        stored.versions.push(DiagramVersion {
+            id: next_id(&stored.versions),
+            created_at: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             reason,
             source,
         });
+        self.save(&stored)
+    }
 
-        fs::create_dir_all(&self.directory)
-            .map_err(|error| ProjectError::io("create diagram versions directory", error))?;
-        let mut file = NamedTempFile::new_in(&self.directory)
-            .map_err(|error| ProjectError::io("create version history file", error))?;
-        let mut writer = BufWriter::new(file.as_file_mut());
-        serde_json::to_writer(&mut writer, &history)
-            .map_err(|error| ProjectError::io("serialize version history", error))?;
-        writer
-            .flush()
-            .map_err(|error| ProjectError::io("save version history", error))?;
-        drop(writer);
-        file.as_file()
-            .sync_all()
-            .map_err(|error| ProjectError::io("sync version history", error))?;
-        file.persist(&self.path)
-            .map_err(|error| ProjectError::io("replace version history", error.error))?;
+    pub fn import(&self, histories: Vec<(String, Vec<DiagramVersion>)>) -> Result<(), ProjectError> {
+        let _lock = VERSION_WRITES.lock().map_err(|error| ProjectError::io("lock version history", error))?;
+        let mut stored = self.stored()?;
+        let mut changed = false;
+        let mut next = next_id(&stored.versions);
+        for (key, versions) in histories {
+            if stored.imported.insert(key) {
+                changed = true;
+                for mut version in versions {
+                    version.id = next;
+                    next += 1;
+                    stored.versions.push(version);
+                }
+            }
+        }
+        if changed {
+            stored.versions.sort_by_key(|version| (version.created_at, version.id));
+            self.save(&stored)?;
+        }
         Ok(())
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn checkpoints_are_independent_and_follow_a_renamed_diagram() {
-        let root = tempfile::tempdir().unwrap();
-        let directory = root.path().join("versions");
-        let diagram = root.path().join("original.mmd");
-        fs::write(&diagram, "A").unwrap();
-        let storage = VersionHistory::new(directory.clone(), &diagram).unwrap();
-        assert!(storage.read().unwrap().is_empty());
-        storage
-            .checkpoint("draft before AI".into(), VersionReason::BeforeAi)
-            .unwrap();
-        storage
-            .checkpoint("draft before restore".into(), VersionReason::BeforeRestore)
-            .unwrap();
-        let renamed = root.path().join("renamed.mmd");
-        fs::rename(diagram, &renamed).unwrap();
-        let reopened = VersionHistory::new(directory.clone(), &renamed)
-            .unwrap()
-            .read()
-            .unwrap();
-        assert_eq!(
-            reopened
-                .iter()
-                .map(|version| version.id)
-                .collect::<Vec<_>>(),
-            [1, 2]
-        );
-        assert_eq!(reopened[0].source, "draft before AI");
-        assert_eq!(reopened[1].source, "draft before restore");
-        let copy = root.path().join("copy.mmd");
-        fs::copy(renamed, &copy).unwrap();
-        assert!(VersionHistory::new(directory, &copy)
-            .unwrap()
-            .read()
-            .unwrap()
-            .is_empty());
+    fn save(&self, stored: &StoredVersions) -> Result<(), ProjectError> {
+        json_file::write(&self.path, stored).map_err(|error| ProjectError::io("save version history", error))
     }
 }
+
+fn next_id(versions: &[DiagramVersion]) -> u64 {
+    versions.iter().map(|version| version.id).max().unwrap_or(0) + 1
+}
+

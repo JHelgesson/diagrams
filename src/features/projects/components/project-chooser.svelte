@@ -9,6 +9,8 @@
   import XIcon from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import ProductMark from "$lib/components/product-mark.svelte";
+  import { productName } from "$lib/product";
   import { Spinner } from "$lib/components/ui/spinner";
   import type { Project } from "@/api/projects";
 
@@ -36,24 +38,30 @@
   }
 </script>
 
-<main class="bg-sidebar min-h-svh">
-  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-7 sm:py-8">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Projects</h1>
+<main class="min-h-svh bg-[var(--workspace)]">
+  <header class="surface-header border-b">
+    <div class="mx-auto flex h-13 max-w-4xl items-center justify-between gap-3 px-4 sm:px-7">
       <div class="flex items-center gap-2">
-        <Button href={resolve("/settings")} variant="ghost" size="sm" class="rounded-md" aria-label="Settings" title="Settings">
-          <SettingsIcon aria-hidden="true" />
-          <span class="hidden sm:inline">Settings</span>
-        </Button>
-        <Button size="sm" class="rounded-md" onclick={onnew}>
-          <FolderPlusIcon aria-hidden="true" /> New project
-        </Button>
+        <ProductMark class="size-8" />
+        <span class="text-base font-semibold tracking-tight">{productName}</span>
       </div>
-    </header>
+      <Button href={resolve("/settings")} variant="ghost" size="sm" aria-label="Settings" title="Settings">
+        <SettingsIcon aria-hidden="true" />
+        <span class="hidden sm:inline">Settings</span>
+      </Button>
+    </div>
+  </header>
+  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-7 sm:py-8">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Projects</h1>
+      <Button size="sm" onclick={onnew}>
+        <FolderPlusIcon aria-hidden="true" /> New project
+      </Button>
+    </div>
 
-    <section aria-label="Local projects" class="bg-card mt-5 overflow-hidden rounded-lg border" aria-busy={loading}>
+    <section aria-label="Local projects" class="workspace-surface mt-5" aria-busy={loading}>
       {#if projects.length || error}
-        <div class="flex items-center justify-between gap-3 border-b px-3 py-2 sm:px-4">
+        <div class="surface-header flex items-center justify-between gap-3 border-b px-3 py-2 sm:px-4">
           {#if projects.length}
             <div class="relative w-full max-w-sm">
               <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" aria-hidden="true" />

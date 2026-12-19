@@ -2129,6 +2129,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "trash",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 

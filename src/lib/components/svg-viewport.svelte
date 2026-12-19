@@ -455,7 +455,7 @@
       bind:clientHeight={controlsHeight}
     >
       <ButtonGroup.Root
-        class="overflow-hidden rounded-4xl bg-background/95 shadow-md backdrop-blur"
+        class="overflow-hidden rounded-lg bg-card/95 shadow-sm backdrop-blur"
         aria-label="SVG zoom controls"
       >
         {#if enableMinimap}

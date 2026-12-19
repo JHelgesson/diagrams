@@ -1,4 +1,4 @@
-mod chat_history;
+pub(crate) mod chat_history;
 pub mod commands;
 mod diagram_chat;
 pub mod error;

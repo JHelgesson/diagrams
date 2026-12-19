@@ -18,8 +18,7 @@ fn encode(sources: &ModelSources) -> Result<String, ProjectError> {
 }
 
 impl ProjectService {
-    // The configuration identifies the boundary. The directory's identity survives
-    // file replacement and folder renames. All stored paths are model-relative.
+    // The configuration identifies the model boundary. All stored paths are model-relative.
     pub(crate) fn model_directory(
         &self,
         project: &str,
@@ -63,7 +62,9 @@ impl ProjectService {
         save: bool,
     ) -> Result<Vec<DiagramVersion>, ProjectError> {
         let _lock = lock_project_write()?;
-        let history = VersionHistory::new(storage, &self.model_directory(project, config)?)?;
+        let dir = self.model_directory(project, config)?;
+        let identity = self.resolve_identity(project, &dir, DocumentType::Model)?;
+        let history = VersionHistory::new(storage, identity.id);
         if save {
             history.checkpoint(
                 encode(&self.model_sources(project, config)?)?,
@@ -87,7 +88,8 @@ impl ProjectService {
         if current != expected {
             return Err(changed());
         }
-        let history = VersionHistory::new(storage, &dir)?;
+        let identity = self.resolve_identity(project, &dir, DocumentType::Model)?;
+        let history = VersionHistory::new(storage, identity.id);
         let (next, reason) = match edit {
             ModelEdit::Proposal { sources } => {
                 // AI may only add and replace sources. Deletion or configuration

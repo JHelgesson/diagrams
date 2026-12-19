@@ -58,10 +58,10 @@
   } = $props();
 </script>
 
-<header class="@container flex h-11 shrink-0 items-center justify-between gap-2 border-b px-2">
+<header class="@container surface-header flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2.5 sm:px-3">
   <div class="flex min-w-0 items-center gap-2">
     <Sidebar.Trigger title="Project files" aria-label="Project files" class="rounded-md" />
-    <h1 class="min-w-0 truncate font-mono text-xs font-semibold" title={filePath}>{filePath.split("/").at(-1)}</h1>
+    <h1 class="min-w-0 truncate text-sm font-semibold tracking-tight" title={filePath}>{filePath.split("/").at(-1)}</h1>
     <span class="text-muted-foreground flex shrink-0 items-center gap-1 text-[0.7rem]" role="status">
       {#if saveStatus === "saving"}
         <Spinner class="size-3" aria-hidden="true" /> Saving…
@@ -80,18 +80,18 @@
       {#if onReferences}
         <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onReferences} aria-label="Used in" title="Used in">
           <LinkIcon class="size-3.5" aria-hidden="true" />
-          <span class="hidden @2xl:inline">Used in</span>
+          <span class="hidden @3xl:inline">Used in</span>
         </Button>
       {/if}
       {#if onFind}
         <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onFind}
           aria-label="Find in workspace" aria-keyshortcuts="Meta+K Control+K" title="Find in workspace (⌘/Ctrl+K)">
           <SearchIcon class="size-3.5" aria-hidden="true" />
-          <span class="hidden @2xl:inline">Find</span>
+          <span class="hidden @3xl:inline">Find</span>
         </Button>
       {/if}
       {#if onChat}
-        <Button variant={chatOpen ? "secondary" : "ghost"} size="sm" class="rounded-md px-2" onclick={onChat}
+        <Button variant={chatOpen ? "secondary" : "ghost"} size="sm" class={["px-2", chatOpen && "border-primary/15"]} onclick={onChat}
           aria-label={chatLabel} aria-expanded={chatOpen} title={chatLabel}>
           <MessageSquareIcon class="size-3.5" aria-hidden="true" />
           <span class="hidden @2xl:inline">Chat</span>
@@ -102,10 +102,10 @@
           <DropdownMenu.Trigger aria-label="Changes" title="Changes"
             class={buttonVariants({ variant: "ghost", size: "sm", class: "rounded-md px-2" })}>
             <GitCompareArrowsIcon class="size-3.5" aria-hidden="true" />
-            <span class="hidden @2xl:inline">Changes</span>
-            <ChevronDownIcon class="hidden size-3.5 opacity-65 @2xl:block" aria-hidden="true" />
+            <span class="hidden @3xl:inline">Changes</span>
+            <ChevronDownIcon class="hidden size-3.5 opacity-65 @3xl:block" aria-hidden="true" />
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-44">
+          <DropdownMenu.Content align="end" class="workspace-menu">
             <DropdownMenu.Item onSelect={onHistory}><HistoryIcon aria-hidden="true" />Version history</DropdownMenu.Item>
             {#if onReview}
               <DropdownMenu.Item onSelect={onReview}><SparklesIcon aria-hidden="true" />Latest AI proposal</DropdownMenu.Item>
@@ -116,13 +116,13 @@
       {#if onConfigure}
         <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onConfigure} aria-label="Diagram appearance" title="Diagram appearance">
           <Settings2Icon class="size-3.5" aria-hidden="true" />
-          <span class="hidden @2xl:inline">Appearance</span>
+          <span class="hidden @3xl:inline">Appearance</span>
         </Button>
       {/if}
       {#if onCloseFile}
         <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onCloseFile} aria-label={closeLabel} title={closeLabel}>
           <ArrowLeftIcon class="size-3.5" aria-hidden="true" />
-          <span class="hidden @2xl:inline">{closeLabel}</span>
+          <span class="hidden @3xl:inline">{closeLabel}</span>
         </Button>
       {/if}
     </div>
@@ -143,7 +143,7 @@
           <span class="hidden @lg:inline">Image</span>
           <ChevronDownIcon class="hidden size-3.5 opacity-65 @lg:block" aria-hidden="true" />
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="min-w-40 rounded-xl p-1">
+        <DropdownMenu.Content align="end" class="workspace-menu">
           <DropdownMenu.Item class="rounded-lg px-2.5 py-1.5 text-xs" disabled={!canExport || copying} onSelect={onCopy}>
             <ClipboardIcon aria-hidden="true" /> Copy image
           </DropdownMenu.Item>

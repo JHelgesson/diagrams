@@ -189,6 +189,7 @@ impl ProjectService {
             "name": if id == "default" {"default-model"} else {&id},
             "title":name
         });
+        let mut identities = Identities::read(&root)?;
         // Only populate a new directory. Never reuse or remove a pre-existing folder.
         create_directory(&dir).map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -208,9 +209,12 @@ impl ProjectService {
             create_file(&dir.join("views/c1.c4"), C1)?;
             create_file(&dir.join("views/c2.c4"), C2)
         };
-        if let Err(e) = initialize() {
+        let initialized = initialize()
+            .map_err(|error| ProjectError::io("initialize LikeC4 model", error))
+            .and_then(|()| identities.register_new(&root, &dir, DocumentType::Model));
+        if let Err(error) = initialized {
             let _ = remove_directory_all(&dir);
-            return Err(ProjectError::io("initialize LikeC4 model", e));
+            return Err(error);
         }
         Ok(TreeNode {
             name: "model.c4".into(),

@@ -56,7 +56,7 @@ impl AppState {
 
 pub fn setup(app: &mut App) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, QUICK_ADD_WINDOW, WebviewUrl::App("quick-add".into()))
-        .title("New diagram")
+        .title("New diagram · Thunkloom")
         .inner_size(480.0, 560.0)
         .min_inner_size(420.0, 480.0)
         .resizable(false)
@@ -68,14 +68,14 @@ pub fn setup(app: &mut App) -> tauri::Result<()> {
         .build()?;
 
     let new_diagram = MenuItemBuilder::with_id(MENU_NEW_DIAGRAM, "New diagram").build(app)?;
-    let show_app = MenuItemBuilder::with_id(MENU_SHOW_APP, "Show application").build(app)?;
+    let show_app = MenuItemBuilder::with_id(MENU_SHOW_APP, "Show Thunkloom").build(app)?;
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Quit").build(app)?;
     let menu = MenuBuilder::new(app)
         .items(&[&new_diagram, &show_app, &quit])
         .build()?;
 
     let mut tray = TrayIconBuilder::new()
-        .tooltip("Diagram Studio")
+        .tooltip("Thunkloom")
         .menu(&menu)
         .on_menu_event(|app, event| {
             if let Some(action) = tray_action(event.id().as_ref()) {

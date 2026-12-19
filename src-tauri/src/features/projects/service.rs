@@ -10,6 +10,7 @@ use super::{
         relative_path, validate_diagram_path, validate_name, validate_relative_path,
     },
 };
+use identities::{DocumentType, Identities};
 use crate::features::settings::model::DiagramConfigOverrides;
 use crate::utils::filesystem::{
     canonicalize, create_directory, create_directory_all, create_file, entry_type, move_to_trash,
@@ -44,6 +45,7 @@ pub struct ProjectService {
     move_entry_to_trash: Arc<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>,
 }
 
+pub(crate) mod identities;
 mod likec4;
 mod model_changes;
 
@@ -94,6 +96,7 @@ impl ProjectService {
 
     pub fn create_project(&self, name: &str) -> Result<Project, ProjectError> {
         validate_name(name, EntryKind::Folder)?;
+        let _lock = lock_project_write()?;
         let path = self.root.join(name);
         match create_directory(&path) {
             Ok(()) => {}
@@ -106,9 +109,13 @@ impl ProjectService {
             Err(error) => return Err(ProjectError::io("create project", error)),
         }
 
-        if let Err(error) = write_text_file(&path.join("diagram.mmd"), STARTER_DIAGRAM) {
+        let starter = path.join("diagram.mmd");
+        let initialized = write_text_file(&starter, STARTER_DIAGRAM)
+            .map_err(|error| ProjectError::io("create starter diagram", error))
+            .and_then(|()| Identities::default().register_new(&path, &starter, DocumentType::Diagram));
+        if let Err(error) = initialized {
             let _ = remove_directory_all(&path);
-            return Err(ProjectError::io("create starter diagram", error));
+            return Err(error);
         }
 
         Ok(Project {
@@ -165,7 +172,6 @@ impl ProjectService {
                 "This drawing has changed on disk. Save a snapshot before reloading.",
             ));
         }
-        // Keep the file identity used by VersionHistory, including after renames.
         write_text_file(&file, content).map_err(|e| ProjectError::io("save drawing", e))
     }
 
@@ -425,6 +431,11 @@ impl ProjectService {
         let path = parent.join(&request.name);
         ensure_parent_contained(&project_root, &parent)?;
 
+        let mut identity = match request.kind {
+            EntryKind::File if is_diagram_path(&path) => Some((Identities::read(&project_root)?, DocumentType::Diagram)),
+            EntryKind::File if is_drawing_path(&path) => Some((Identities::read(&project_root)?, DocumentType::Drawing)),
+            _ => None,
+        };
         let result = match request.kind {
             EntryKind::File => create_file(&path, request.content.as_deref().unwrap_or_default()),
             EntryKind::Folder => create_directory(&path),
@@ -439,6 +450,12 @@ impl ProjectService {
             return Err(ProjectError::io("create entry", error));
         }
 
+        if let Some((entries, kind)) = &mut identity {
+            if let Err(error) = entries.register_new(&project_root, &path, *kind) {
+                let _ = std::fs::remove_file(&path);
+                return Err(error);
+            }
+        }
         Ok(TreeNode {
             name: request.name,
             path: relative_path(&project_root, &path)?,
@@ -469,6 +486,7 @@ impl ProjectService {
             ));
         }
         let mut config = self.read_diagram_config(&project_root)?;
+        let mut identities = Identities::read(&project_root)?;
         let parent = source
             .parent()
             .ok_or_else(|| ProjectError::invalid_path("Cannot rename the project root."))?;
@@ -494,6 +512,9 @@ impl ProjectService {
             }
         })?;
         let destination_relative = relative_path(&project_root, &destination)?;
+        if identities.remap(&request.path, Some(&destination_relative), request.kind) {
+            identities.save(&project_root)?;
+        }
         let changed = Self::remap_diagram_configs(
             &mut config,
             &request.path,
@@ -522,6 +543,7 @@ impl ProjectService {
         let _lock = lock_project_write()?;
         let entry = self.existing_entry(&project_root, path, kind)?;
         let mut config = self.read_diagram_config(&project_root)?;
+        let mut identities = Identities::read(&project_root)?;
         match kind {
             EntryKind::File => {
                 if !is_project_file(&entry) || is_likec4_config(&entry) {
@@ -535,6 +557,9 @@ impl ProjectService {
             EntryKind::Folder => (self.move_entry_to_trash)(&entry)
                 .map_err(|error| ProjectError::io("move folder to trash", error)),
         }?;
+        if identities.remap(path, None, kind) {
+            identities.save(&project_root)?;
+        }
         let changed = Self::remove_diagram_configs(&mut config, path, kind);
         let context_changed = Self::remap_context(&mut config, path, None, kind);
         if changed || context_changed {

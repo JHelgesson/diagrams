@@ -293,10 +293,10 @@
   });
 </script>
 
-<Card.Root class="h-full min-h-0 min-w-0 gap-0 rounded-none py-0 shadow-none ring-0">
+<Card.Root class={["h-full min-h-0 min-w-0 gap-0 py-0 shadow-none ring-0", hideHeader ? "rounded-none" : "workspace-surface"]}>
   {#if !hideHeader}
     <Card.Header
-      class="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
+      class="surface-header flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3 py-0 pb-0!"
     >
       <Card.Title class="text-sm">{language === "likec4" ? "LikeC4 source" : language === "markdown" ? "Markdown source" : "Source"}</Card.Title>
       <div class="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">

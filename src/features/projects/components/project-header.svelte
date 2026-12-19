@@ -15,7 +15,7 @@
   } = $props();
 </script>
 
-<header class="bg-background flex h-11 shrink-0 items-center justify-between gap-3 border-b px-2.5 sm:px-3">
+<header class="surface-header flex h-12 shrink-0 items-center justify-between gap-3 border-b px-2.5 sm:px-3">
   <div class="flex min-w-0 items-center gap-2">
     <Sidebar.Trigger />
     <h1 class="truncate text-sm font-semibold tracking-tight" title={projectName}>{projectName}</h1>
