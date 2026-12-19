@@ -1,6 +1,6 @@
 use super::{
     error::SettingsError,
-    model::{AiSettings, DiagramConfigOverrides, SettingsView},
+    model::{AiSettings, DiagramConfigOverrides, MarkdownTemplate, SettingsView},
     service::SettingsService,
 };
 use tauri::{AppHandle, Manager};
@@ -33,4 +33,15 @@ pub fn save_global_diagram_defaults(
     defaults: DiagramConfigOverrides,
 ) -> Result<SettingsView, SettingsError> {
     Ok(service(&app)?.save_diagram_defaults(defaults)?.into())
+}
+
+
+#[tauri::command]
+pub fn save_markdown_template(
+    app: AppHandle,
+    id: Option<String>,
+    name: String,
+    source: String,
+) -> Result<Vec<MarkdownTemplate>, SettingsError> {
+    service(&app)?.save_markdown_template(id, name, source)
 }

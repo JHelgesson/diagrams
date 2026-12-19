@@ -31,6 +31,7 @@ permissions = [
   "allow-get-settings",
   "allow-save-settings",
   "allow-save-global-diagram-defaults",
+  "allow-save-markdown-template",
   "allow-list-ollama-models",
   "allow-generate-diagram",
   "allow-get-diagram-chat-history",

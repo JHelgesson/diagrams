@@ -1,6 +1,6 @@
 use super::{
     error::SettingsError,
-    model::{AiProvider, AiSettings, AppSettings, DiagramConfigOverrides},
+    model::{AiProvider, AiSettings, AppSettings, DiagramConfigOverrides, MarkdownTemplate},
 };
 use crate::utils::filesystem::{create_directory_all, path_exists, read_text_file};
 use std::{io::Write, path::PathBuf, sync::Mutex};
@@ -134,6 +134,46 @@ impl SettingsService {
         settings.diagram_defaults = defaults;
         self.save(&settings)?;
         Ok(settings)
+    }
+
+    pub fn save_markdown_template(
+        &self,
+        id: Option<String>,
+        name: String,
+        source: String,
+    ) -> Result<Vec<MarkdownTemplate>, SettingsError> {
+        let name = name.trim();
+        if name.is_empty() || source.trim().is_empty() {
+            return Err(SettingsError::new(
+                "incompleteTemplate",
+                "Enter a template name and Markdown content.",
+            ));
+        }
+        let _lock = SETTINGS_WRITES
+            .lock()
+            .map_err(|error| SettingsError::io("lock settings", error))?;
+        let mut settings = self.get()?;
+        let templates = &mut settings.markdown_templates;
+        let name_key = name.to_lowercase();
+        if templates.iter().any(|template| {
+            Some(&template.id) != id.as_ref() && template.name.to_lowercase() == name_key
+        }) {
+            return Err(SettingsError::new("duplicateTemplateName", "A template already has this name."));
+        }
+        if let Some(id) = id {
+            let template = templates.iter_mut().find(|template| template.id == id)
+                .ok_or_else(|| SettingsError::new("templateMissing", "This template no longer exists."))?;
+            template.name = name.to_owned();
+            template.source = source;
+        } else {
+            templates.push(MarkdownTemplate {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: name.to_owned(),
+                source,
+            });
+        }
+        self.save(&settings)?;
+        Ok(settings.markdown_templates)
     }
 
     fn path(&self) -> PathBuf {

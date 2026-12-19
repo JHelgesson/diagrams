@@ -14,6 +14,7 @@
   import { ProjectFilesController } from "./project-files-controller.svelte";
   import { setProjectFilesContext } from "./project-files-context";
   import { shellApi } from "@/api/shell";
+  import { rememberRecentProject } from "./recent-project";
   import { registerQuickAddNavigation } from "./quick-add-navigation";
 
   let {
@@ -35,6 +36,7 @@
   onMount(() => {
     void project.initialize();
     void shellApi.setCurrentProject(projectName);
+    rememberRecentProject(projectName);
     return registerQuickAddNavigation(project.prepareQuickAddNavigation);
   });
 

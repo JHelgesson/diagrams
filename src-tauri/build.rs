@@ -30,6 +30,7 @@ fn main() {
             "get_settings",
             "save_settings",
             "save_global_diagram_defaults",
+            "save_markdown_template",
             "list_ollama_models",
             "generate_diagram",
             "get_diagram_chat_history",

@@ -354,12 +354,12 @@ fn context_respects_folder_ancestry_and_preserves_external_edits() {
         )
         .unwrap();
 
-    let shared = service.create_context(project, "", "shared.MD").unwrap();
+    let shared = service.create_context(project, "", "shared.MD", None).unwrap();
     let local = service
-        .create_context(project, "Booking", "purpose.markdown")
+        .create_context(project, "Booking", "purpose.markdown", None)
         .unwrap();
     let unrelated = service
-        .create_context(project, "Other", "decisions.md")
+        .create_context(project, "Other", "decisions.md", None)
         .unwrap();
     service
         .write_context(project, &shared.path, "", "# Shared vocabulary")
@@ -431,7 +431,7 @@ fn creating_and_renaming_context_keeps_the_folder_selection() {
     let (_temp, service) = service();
     let project = "Context";
     service.create_project(project).unwrap();
-    service.create_context(project, "", "one.md").unwrap();
+    service.create_context(project, "", "one.md", None).unwrap();
     service
         .rename_entry(
             project,
@@ -456,7 +456,7 @@ fn creating_and_renaming_context_keeps_the_folder_selection() {
             },
         )
         .unwrap();
-    service.create_context(project, "", "three.md").unwrap();
+    service.create_context(project, "", "three.md", None).unwrap();
     let selection = &service.get_diagram_config(project).unwrap().context[""];
     assert!(selection.all_markdown);
     assert!(selection.files.is_empty());
@@ -577,7 +577,7 @@ fn likec4_models_use_the_nearest_config_and_exclude_sibling_and_nested_models() 
             .is_err());
     }
     assert!(service
-        .create_context(project, "Work/Nuläge", "notes.md")
+        .create_context(project, "Work/Nuläge", "notes.md", None)
         .is_err());
     // Existing nested models imported from disk must still remain independent.
     service

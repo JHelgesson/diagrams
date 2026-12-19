@@ -214,8 +214,9 @@ pub fn create_context_file(
     project: String,
     folder: String,
     name: String,
+    content: Option<String>,
 ) -> Result<TreeNode, ProjectError> {
-    service(&app)?.create_context(&project, &folder, &name)
+    service(&app)?.create_context(&project, &folder, &name, content)
 }
 
 #[tauri::command]

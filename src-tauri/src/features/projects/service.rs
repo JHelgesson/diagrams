@@ -275,6 +275,7 @@ impl ProjectService {
         project: &str,
         folder: &str,
         name: &str,
+        content: Option<String>,
     ) -> Result<TreeNode, ProjectError> {
         if !is_markdown_path(Path::new(name)) {
             return Err(ProjectError::invalid_name(
@@ -290,7 +291,7 @@ impl ProjectService {
                 parent_path: folder.to_owned(),
                 name: name.to_owned(),
                 kind: EntryKind::File,
-                content: None,
+                content,
             },
         )?;
         let selection = config.context.entry(folder.to_owned()).or_default();

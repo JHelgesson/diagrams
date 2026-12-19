@@ -63,6 +63,7 @@ pub fn run() {
             settings::commands::get_settings,
             settings::commands::save_settings,
             settings::commands::save_global_diagram_defaults,
+            settings::commands::save_markdown_template,
             ai::commands::list_ollama_models,
             ai::commands::generate_diagram,
             ai::commands::get_diagram_chat_history,
@@ -102,6 +103,7 @@ mod tests {
             "read_likec4_model",
             "create_likec4_model",
             "create_context_file",
+            "save_markdown_template",
             "save_context_selection",
         ] {
             assert!(

@@ -6,6 +6,7 @@
   import { shellApi } from "@/api/shell";
   import ProjectChooser from "./components/project-chooser.svelte";
   import ProjectDialog from "./components/project-dialog.svelte";
+  import { readRecentProject } from "./recent-project";
 
   let projects = $state<Project[]>([]);
   let error = $state("");
@@ -22,10 +23,12 @@
     error = "";
 
     try {
-      [projects, currentProject] = await Promise.all([
+      const [available, selected] = await Promise.all([
         projectsApi.listProjects(),
         shellApi.getCurrentProject().catch(() => null),
       ]);
+      projects = available;
+      currentProject = selected ?? readRecentProject();
     } catch (cause) {
       error = errorMessage(cause);
     } finally {

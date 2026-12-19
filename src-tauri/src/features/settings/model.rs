@@ -90,13 +90,46 @@ impl DiagramConfigOverrides {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     #[serde(flatten)]
     pub ai: AiSettings,
     #[serde(default)]
     pub diagram_defaults: DiagramConfigOverrides,
+    #[serde(default = "example_markdown_templates")]
+    pub markdown_templates: Vec<MarkdownTemplate>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            ai: AiSettings::default(),
+            diagram_defaults: DiagramConfigOverrides::default(),
+            markdown_templates: example_markdown_templates(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct MarkdownTemplate {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+}
+
+fn example_markdown_templates() -> Vec<MarkdownTemplate> {
+    [
+        ("use-case", "Use case", include_str!("templates/use-case.md")),
+        ("adr", "Architecture Decision Record", include_str!("templates/adr.md")),
+    ]
+    .into_iter()
+    .map(|(id, name, source)| MarkdownTemplate {
+        id: id.into(),
+        name: name.into(),
+        source: source.into(),
+    })
+    .collect()
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
