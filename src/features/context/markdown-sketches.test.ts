@@ -36,6 +36,20 @@ it("resolves parent folders within the project and rejects traversal past the ro
   expect(preview.sketches.map(({ path }) => path)).toEqual(["flow.mmd", undefined, undefined, undefined]);
 });
 
+it("offers the original source for an existing sketch with a preview error", () => {
+  const preview = parseMarkdownDocument(
+    "![Empty](empty.excalidraw)\n\n![Missing](missing.mmd)",
+    "notes.md",
+  );
+  const template = document.createElement("template");
+  template.innerHTML = withSketchImages(preview, new Map([
+    ["empty.excalidraw", { error: "The drawing is empty." }],
+    ["missing.mmd", { error: "File not found." }],
+  ]), path => path === "empty.excalidraw");
+  const buttons = template.content.querySelectorAll("button[data-open-sketch]");
+  expect([...buttons].map(button => button.getAttribute("aria-label"))).toEqual(["Open original: Empty"]);
+});
+
 it("keeps the path and view ID separate and deduplicates only identical view references", () => {
   const file: TreeNode = { name: "likec4.config.json", path: "Arkitektur #1/likec4.config.json", kind: "file", children: [] };
   const reference = sketchReference("docs/readme.md", file, { id: "workspace-flow", label: "Arbetsyta [översikt]" });

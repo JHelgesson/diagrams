@@ -190,6 +190,7 @@
   onHistory={markdownPath ? undefined : openHistory}
   onReview={!markdownPath && canChat ? reviewProposal : undefined}
   onFind={() => (findOpen = true)}
+  onReferences={markdownPath ? undefined : () => project.showReferences({ path: diagramPath })}
   {chatOpen}
   onChat={canChat ? () => (chatOpen = !chatOpen) : undefined}
 />

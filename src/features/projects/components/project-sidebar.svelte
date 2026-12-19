@@ -11,6 +11,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Search from "@lucide/svelte/icons/search";
+  import Link from "@lucide/svelte/icons/link";
   import Settings from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
@@ -135,6 +136,10 @@
       <div class="flex items-center justify-between gap-1">
         <h2 class="truncate pl-1 text-xs font-semibold">Files</h2>
         <div class="flex shrink-0 items-center gap-0.5">
+          <Button size="icon-xs" variant="ghost" title="Check project links" aria-label="Check project links"
+            disabled={project.loading} onclick={() => project.referenceDialog = "check"} class="rounded-md">
+            <Link />
+          </Button>
           <Button size="icon-xs" variant="ghost" title="Collapse folders" aria-label="Collapse folders"
             disabled={!project.tree.some(node => node.kind === "folder")} onclick={collapseFolders} class="rounded-md">
             <FoldVertical />

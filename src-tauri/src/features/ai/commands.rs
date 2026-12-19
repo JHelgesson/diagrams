@@ -74,6 +74,7 @@ pub async fn chat_about_diagram(
     question: String,
     mode: Option<DiagramChatMode>,
     context_paths: Option<Vec<String>>,
+    reference_paths: Option<Vec<String>>,
     context_target: Option<String>,
 ) -> Result<Vec<DiagramChatExchange>, AiError> {
     let mode = mode.unwrap_or_default();
@@ -112,9 +113,24 @@ pub async fn chat_about_diagram(
         role: ChatRole::User,
         content: question.clone(),
     });
+    let context_paths = context_paths.unwrap_or_default();
+    if context_target
+        .as_ref()
+        .is_some_and(|path| !context_paths.contains(path))
+    {
+        return Err(AiError::new(
+            "contextTargetMissing",
+            "Select an editable Markdown file from the folder context.",
+        ));
+    }
     let context = project_service(&app)
         .and_then(|service| {
-            service.context_documents(&project, &path, context_paths.unwrap_or_default())
+            service.context_documents(
+                &project,
+                &path,
+                context_paths,
+                reference_paths.unwrap_or_default(),
+            )
         })
         .map_err(|error| AiError::new(error.code, error.message))?;
     let selected_target = context_target
@@ -276,7 +292,12 @@ pub async fn chat_about_likec4(
         ));
     }
     let context = service
-        .context_documents(&project, &config, request.context_paths.clone())
+        .context_documents(
+            &project,
+            &config,
+            request.context_paths.clone(),
+            request.reference_paths.clone(),
+        )
         .map_err(|e| AiError::new(e.code, e.message))?;
     let selected = request
         .context_target
@@ -284,7 +305,7 @@ pub async fn chat_about_likec4(
         .map(|path| {
             context
                 .iter()
-                .find(|f| &f.path == path)
+                .find(|f| &f.path == path && request.context_paths.contains(path))
                 .cloned()
                 .ok_or_else(|| {
                     AiError::new(
@@ -305,7 +326,7 @@ pub async fn chat_about_likec4(
                 .map_err(|e| AiError::new("modelHistory", e.to_string()))?,
             interrupted: reply.interrupted,
             mode: request.mode,
-            context_paths: request.context_paths,
+            context_paths: context.into_iter().map(|file| file.path).collect(),
             context_target: selected,
         })
         .map(super::model_chat::display_history)

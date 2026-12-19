@@ -19,6 +19,7 @@
   import { parseChatMarkdown, parseContextResponse, type ChatPart, type ProposalIssue } from "../chat-markdown";
   import type { ResolvedDiagramConfig } from "../diagram-config";
   import ChatContextPicker from "@/features/context/chat-context-picker.svelte";
+  import ChatAnswer from "@/features/context/chat-answer.svelte";
   import ContextChangeReview from "@/features/context/context-change-review.svelte";
   import { contextFolders } from "@/features/context/context-scope";
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
@@ -34,7 +35,7 @@
     | { kind: "contextBlock"; block: ContextBlock }
     | { kind: "contextProposal"; proposal: ContextProposal };
   type Turn = { role: "user"; content: string; contextPaths?: string[]; target?: string }
-    | { role: "assistant"; parts: AssistantPart[]; issue?: ProposalIssue; contextIssue?: "wrongTarget" | "incomplete" };
+    | { role: "assistant"; parts: AssistantPart[]; contextPaths?: string[]; issue?: ProposalIssue; contextIssue?: "wrongTarget" | "incomplete" };
 
   const chatModes = [
     { id: "ask", label: "Ask", icon: MessageSquareIcon },
@@ -71,6 +72,9 @@
     .filter((file) => file.path === editTarget || (contextOverrides[file.path] ?? file.included))
     .map((file) => file.path),
   );
+  let linked = $derived(project.linkedContext({ path: diagramPath }));
+  let referencePaths = $derived([...new Set(linked.map(reference => reference.document))]
+    .filter(path => contextOverrides[path] && !contextFiles.some(file => file.path === path)));
   let contextReview = $state<{ proposal: ContextProposal; fromBlock?: ContextBlock }>();
   let contextBlock = $state<ContextBlock>();
   let blockTarget = $state("");
@@ -186,9 +190,10 @@
     }
   }
 
-  async function assistantTurn({ reply, source: snapshot, interrupted, mode, contextTarget }: DiagramChatExchange): Promise<Turn> {
+  async function assistantTurn({ reply, source: snapshot, interrupted, mode, contextTarget, contextPaths }: DiagramChatExchange): Promise<Turn> {
+    const referenceCount = contextPaths?.length ?? 0;
     if (contextTarget) {
-      const { html, replacement, wrongTarget, examples } = parseContextResponse(reply, interrupted);
+      const { html, replacement, wrongTarget, examples } = parseContextResponse(reply, interrupted, referenceCount);
       const parts: AssistantPart[] = html ? [{ kind: "markdown", html }] : [];
       if (replacement !== undefined) {
         parts.push({
@@ -202,7 +207,7 @@
       const contextIssue = replacement === undefined && examples.length === 0
         ? (wrongTarget ? "wrongTarget" : "incomplete")
         : undefined;
-      return { role: "assistant", parts, contextIssue };
+      return { role: "assistant", parts, contextIssue, contextPaths };
     }
 
     let markdown = reply;
@@ -213,9 +218,10 @@
         // A conversational reply has no Mermaid declaration.
       }
     }
-    const { parts, issue } = await parseChatMarkdown(markdown, { interrupted, mode, validateReplacement });
+    const { parts, issue } = await parseChatMarkdown(markdown, { interrupted, mode, validateReplacement, referenceCount });
     return {
       role: "assistant",
+      contextPaths,
       parts: parts.map((part) => {
         if (part.kind === "markdown") return part;
         if (part.kind === "contextBlock") return { kind: "contextBlock", block: { code: part.code } };
@@ -310,11 +316,12 @@
       : question;
     const snapshot = source;
     const attachedPaths = contextPaths;
+    const attachedReferences = referencePaths;
     const target = editTarget || undefined;
     const requestMode = mode === "context" ? "ask" : mode;
     const editedPath = project.contextEditor;
     const previousTurns = turns;
-    turns = [...turns, { role: "user", content, contextPaths: attachedPaths, target }];
+    turns = [...turns, { role: "user", content, contextPaths: [...attachedPaths, ...attachedReferences], target }];
     draft = "";
     nodeContext = undefined;
     error = "";
@@ -325,7 +332,7 @@
       if (editedPath && attachedPaths.includes(editedPath) && !(await project.flushContext())) {
         throw new Error("Save the open Markdown file before including it in your message.");
       }
-      await showHistory(await aiApi.chatAboutDiagram(projectName, diagramPath, snapshot, content, requestMode, attachedPaths, target));
+      await showHistory(await aiApi.chatAboutDiagram(projectName, diagramPath, snapshot, content, requestMode, attachedPaths, target, attachedReferences));
       contextOverrides = {};
     } catch (cause) {
       turns = previousTurns;
@@ -416,9 +423,8 @@
             {:else}
               {#each turn.parts as part}
                 {#if part.kind === "markdown"}
-                  <div class="prose prose-sm dark:prose-invert prose-ol:ps-5 prose-ul:ps-5 prose-li:my-1 prose-h1:text-base prose-h2:text-sm prose-h3:text-sm prose-pre:bg-background prose-pre:text-foreground prose-pre:border prose-pre:p-2 prose-pre:max-h-56 prose-pre:overflow-auto wrap-anywhere max-w-none overflow-x-auto text-xs leading-relaxed">
-                    {@html part.html}
-                  </div>
+                  <ChatAnswer html={part.html} paths={turn.contextPaths}
+                    class="prose prose-sm dark:prose-invert prose-ol:ps-5 prose-ul:ps-5 prose-li:my-1 prose-h1:text-base prose-h2:text-sm prose-h3:text-sm prose-pre:bg-background prose-pre:text-foreground prose-pre:border prose-pre:p-2 prose-pre:max-h-56 prose-pre:overflow-auto wrap-anywhere max-w-none overflow-x-auto text-xs leading-relaxed" />
                 {:else if part.kind === "contextBlock"}
                   <div class="my-2">
                     <pre class="bg-background mb-2 max-h-56 overflow-auto rounded-lg border p-2 text-[0.7rem]"><code>{part.block.code}</code></pre>
@@ -519,7 +525,7 @@
           readonly={pending}
         />
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <ChatContextPicker {folders} selected={contextPaths} {editTarget} disabled={pending || applying}
+          <ChatContextPicker {folders} {linked} selected={[...contextPaths, ...referencePaths]} {editTarget} disabled={pending || applying}
             onToggle={toggleContext} onPropose={proposeContext} />
           <Button type="submit" size="sm" class="ml-auto" disabled={loading || project.loading || Boolean(historyError) || pending || applying || checkingExample || !draft.trim() || (mode === "context" && !contextPaths.includes(editTarget))}>
             <SendIcon />Send

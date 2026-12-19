@@ -12,6 +12,7 @@
   import { getProjectFilesContext } from "@/features/projects/project-files-context";
   import { contextFolders } from "@/features/context/context-scope";
   import ChatContextPicker from "@/features/context/chat-context-picker.svelte";
+  import ChatAnswer from "@/features/context/chat-answer.svelte";
   import ContextChangeReview from "@/features/context/context-change-review.svelte";
   import { renderMarkdownPreview, parseContextResponse } from "@/features/diagrams/chat-markdown";
   import type { DiagramChatExchange } from "@/api/settings";
@@ -36,6 +37,9 @@
   let contexts = $derived(folders.flatMap(folder => folder.files));
   let target = $derived(session.mode === "context" ? session.target : "");
   let selected = $derived(contexts.filter(f => f.path === target || (session.overrides[f.path] ?? f.included)).map(f => f.path));
+  let linked = $derived(project.linkedContext({ path: session.config, view: view || undefined }));
+  let referencePaths = $derived([...new Set(linked.map(reference => reference.document))]
+    .filter(path => session.overrides[path] && !contexts.some(file => file.path === path)));
   let transcript = $state<HTMLDivElement>();
   let submitting = $state(false);
   let busy = $derived(!!session.pending || session.loading || submitting);
@@ -44,23 +48,24 @@
   let modelName = $derived(session.config.split("/").at(-2) ?? session.project);
 
   function response(turn: DiagramChatExchange) {
+    const referenceCount = turn.contextPaths?.length ?? 0;
     if (turn.contextTarget) {
-      const parsed = parseContextResponse(turn.reply,turn.interrupted);
+      const parsed = parseContextResponse(turn.reply, turn.interrupted, referenceCount);
       const replacement = parsed.replacement ?? (parsed.examples.length === 1 ? parsed.examples[0] : undefined);
       if (replacement && !parsed.wrongTarget && !turn.interrupted) {
         const original = turn.contextTarget;
         return {html: parsed.html, context:{original,replacement: replacement + (original.source.endsWith("\n") ? "\n" : "")}};
       }
-      return {html:renderMarkdownPreview(turn.reply),issue:"No complete Markdown replacement was returned. Request the entire file."};
+      return {html:renderMarkdownPreview(turn.reply, referenceCount),issue:"No complete Markdown replacement was returned. Request the entire file."};
     } else if (turn.mode === "propose") {
       try {
         const proposal = parseProposal(turn);
-        return {html:renderMarkdownPreview(proposal.summary),proposal};
+        return {html:renderMarkdownPreview(proposal.summary, referenceCount),proposal};
       } catch (cause) {
-        return {html:renderMarkdownPreview(turn.reply),issue:errorMessage(cause)};
+        return {html:renderMarkdownPreview(turn.reply, referenceCount),issue:errorMessage(cause)};
       }
     }
-    return {html:renderMarkdownPreview(turn.reply),issue:turn.interrupted ? "This reply was interrupted." : undefined};
+    return {html:renderMarkdownPreview(turn.reply, referenceCount),issue:turn.interrupted ? "This reply was interrupted." : undefined};
   }
 
   let turns = $derived(session.exchanges.map(turn => ({turn,...response(turn)})));
@@ -103,7 +108,7 @@
       if (fix) select("propose");
       await session.send({
         question, activeFile, view, expected:sources, diagnostics,
-        contextPaths:selected, contextTarget:target || undefined,
+        contextPaths:selected, referencePaths, contextTarget:target || undefined,
         repair: fix ? { proposal: fix.turn.reply, diagnostics: fix.issue } : undefined,
       });
     } catch (cause) { session.error = errorMessage(cause); }
@@ -130,12 +135,16 @@
           <div class="border-primary/20 bg-primary/10 ml-auto w-fit max-w-[86%] rounded-2xl rounded-br-sm border px-3 py-2.5">
             <p class="text-muted-foreground mb-1 text-[0.65rem] font-semibold">You · {item.turn.contextTarget?.path ?? (item.turn.mode === "propose" ? "Edit model" : "Ask")}</p>
             <p class="leading-relaxed whitespace-pre-wrap wrap-anywhere">{item.turn.question}</p>
+            {#if item.turn.contextPaths?.length}
+              <p class="text-muted-foreground mt-1 truncate text-[0.65rem]" title={item.turn.contextPaths.join("\n")}>
+                Context · {item.turn.contextPaths.length} {item.turn.contextPaths.length === 1 ? "file" : "files"}
+              </p>
+            {/if}
           </div>
           <div class="bg-muted/75 max-w-[95%] space-y-2 rounded-2xl rounded-bl-sm border px-3 py-2.5">
             <p class="text-muted-foreground text-[0.65rem] font-semibold">AI</p>
-            <div class="prose prose-sm dark:prose-invert prose-pre:max-h-56 prose-pre:overflow-auto prose-h1:text-base prose-h2:text-sm prose-li:my-1 max-w-none overflow-x-auto text-xs leading-relaxed wrap-anywhere">
-              {@html item.html}
-            </div>
+            <ChatAnswer html={item.html} paths={item.turn.contextPaths}
+              class="prose prose-sm dark:prose-invert prose-pre:max-h-56 prose-pre:overflow-auto prose-h1:text-base prose-h2:text-sm prose-li:my-1 max-w-none overflow-x-auto text-xs leading-relaxed wrap-anywhere" />
             {#if item.context}
               {#if contexts.some(file => file.path === item.context?.original.path)}
                 <Button variant="outline" size="sm" onclick={() => contextReview = item.context}>Review context change</Button>
@@ -220,7 +229,7 @@
             }
           }} />
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <ChatContextPicker {folders} {selected} editTarget={target} disabled={busy}
+          <ChatContextPicker {folders} {linked} selected={[...selected, ...referencePaths]} editTarget={target} disabled={busy}
             onToggle={(path,value) => session.overrides[path] = value} onPropose={path => select("context",path)} />
           <Button type="submit" size="sm" disabled={busy || !session.draft.trim() || (session.mode === "context" && !selected.includes(target))}><Send />Send</Button>
         </div>

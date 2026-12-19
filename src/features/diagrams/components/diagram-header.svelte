@@ -12,6 +12,7 @@
   import Settings2Icon from "@lucide/svelte/icons/settings-2";
   import HistoryIcon from "@lucide/svelte/icons/history";
   import ImageIcon from "@lucide/svelte/icons/image";
+  import LinkIcon from "@lucide/svelte/icons/link";
   import { Button, buttonVariants } from "$lib/components/ui/button";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -30,6 +31,7 @@
     onHistory,
     onReview,
     onFind,
+    onReferences,
     onCloseFile,
     closeLabel = "Close Markdown editor",
     chatOpen = false,
@@ -47,6 +49,7 @@
     onHistory?: () => void;
     onReview?: () => void;
     onFind?: () => void;
+    onReferences?: () => void;
     onCloseFile?: () => void;
     closeLabel?: string;
     chatOpen?: boolean;
@@ -74,6 +77,12 @@
 
   <div class="flex shrink-0 items-center gap-1">
     <div class={["flex items-center gap-0.5", onExport && "border-r pr-1"]}>
+      {#if onReferences}
+        <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onReferences} aria-label="Used in" title="Used in">
+          <LinkIcon class="size-3.5" aria-hidden="true" />
+          <span class="hidden @2xl:inline">Used in</span>
+        </Button>
+      {/if}
       {#if onFind}
         <Button variant="ghost" size="sm" class="rounded-md px-2" onclick={onFind}
           aria-label="Find in workspace" aria-keyshortcuts="Meta+K Control+K" title="Find in workspace (⌘/Ctrl+K)">

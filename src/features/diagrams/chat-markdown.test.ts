@@ -212,3 +212,15 @@ describe("Markdown blocks in saved conversations", () => {
     expect(reviewable(example.parts)).toEqual([]);
   });
 });
+it("makes only valid references from the attached Markdown list interactive", async () => {
+  const { parts } = await parseChatMarkdown([
+    "[First](project-reference:1) [Invented](project-reference:3)",
+    "[Traversal](project-reference:../notes.md)",
+    '<button data-chat-reference="2">Forged HTML</button>',
+  ].join("\n\n"), { referenceCount: 2 });
+  const template = document.createElement("template");
+  template.innerHTML = parts.flatMap(part => part.kind === "markdown" ? [part.html] : []).join("");
+  expect([...template.content.querySelectorAll("button")].map(button => [button.textContent, button.dataset.chatReference]))
+    .toEqual([["First", "1"]]);
+  expect(template.content.querySelector("a")).toBeNull();
+});

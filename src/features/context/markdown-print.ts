@@ -25,7 +25,7 @@ export async function printMarkdown(preview: HTMLElement, filename: string, sign
   const article = document.createElement("article");
   article.className = "markdown-print-document";
   article.append(...Array.from(preview.childNodes, node => node.cloneNode(true)));
-  article.querySelectorAll("[data-markdown-line]").forEach(marker => marker.remove());
+  article.querySelectorAll("[data-markdown-line],button[data-open-sketch]").forEach(marker => marker.remove());
   // The preview stays mounted. Give the print copy its own targets.
   const printTargets = new Map<string, string>();
   for (const heading of article.querySelectorAll<HTMLElement>('[id^="markdown-section-"]')) {

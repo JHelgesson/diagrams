@@ -369,7 +369,17 @@ fn context_proposals_include_the_selected_file_and_request_a_markdown_replacemen
     assert!(messages[1]
         .content
         .contains("Mermaid diagram for reference"));
-    assert_eq!(messages[1].content.matches("team/decisions.md").count(), 1);
+    assert_eq!(
+        messages[1]
+            .content
+            .matches(&serde_json::json!(documents[0]).to_string())
+            .count(),
+        1,
+    );
+    let (_, citation_map) = messages[1].content.split_once("Citation map (JSON):\n").unwrap();
+    let citations: serde_json::Value = serde_json::from_str(citation_map.lines().next().unwrap()).unwrap();
+    assert_eq!(citations[0]["path"], "team/decisions.md");
+    assert_eq!(citations[0]["link"], "project-reference:1");
     assert!(messages[1].content.contains("Other Markdown references"));
 }
 #[test]

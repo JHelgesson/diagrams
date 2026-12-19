@@ -8,7 +8,17 @@ import type { ModelData } from "@/features/likec4/preview";
 import { parentFolder } from "./context-scope";
 
 export type SketchTarget = { path: string; view?: string };
-type SketchReference = { label: string; href: string; path?: string; view?: string; error?: string };
+export type SketchReference = {
+  label: string;
+  href: string;
+  raw: string;
+  path?: string;
+  view?: string;
+  error?: string;
+  line: number;
+  offset?: number;
+  section?: string;
+};
 type SketchAsset = { src: string } | { data: ModelData } | { error: string };
 export type SketchAssets = ReadonlyMap<string, SketchAsset>;
 let renderSequence = 0;
@@ -44,23 +54,26 @@ function resolveReference(documentPath: string, href: string) {
   return path.join("/");
 }
 
-export function sketchReference(documentPath: string, sketch: TreeNode, view?: { id: string; label: string }) {
+export function relativeSketchHref(documentPath: string, targetPath: string, view?: string) {
   const folder = parentFolder(documentPath).split("/").filter(Boolean);
-  const target = sketch.path.split("/");
+  const target = targetPath.split("/");
   let shared = 0;
   while (shared < folder.length && folder[shared] === target[shared]) shared++;
   const path = [
     ...folder.slice(shared).map(() => ".."),
     ...target.slice(shared).map((part) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")),
   ].join("/");
+  return view ? path + "#" + encodeURIComponent(view) : path;
+}
+
+export function sketchReference(documentPath: string, sketch: TreeNode, view?: { id: string; label: string }) {
   const label = (view?.label ?? sketch.name.replace(/\.[^.]+$/, "")).replace(/[\\[\]]/g, "\\$&").replace(/\s*\n\s*/g, " ");
-  const fragment = view ? "#" + encodeURIComponent(view.id) : "";
-  return `![${label}](${path}${fragment})`;
+  return `![${label}](${relativeSketchHref(documentPath, sketch.path, view?.id)})`;
 }
 
 export function parseMarkdownDocument(content: string, documentPath: string) {
   const sketches: SketchReference[] = [];
-  const html = renderMarkdownSketches(content, ({ href, text }) => {
+  const { html, positions } = renderMarkdownSketches(content, ({ href, text, raw }) => {
     try {
       const separator = href.indexOf("#");
       const file = separator === -1 ? href : href.slice(0, separator);
@@ -70,12 +83,39 @@ export function parseMarkdownDocument(content: string, documentPath: string) {
       const view = likec4 && separator !== -1 ? decodeURIComponent(href.slice(separator + 1)) : undefined;
       const error = !path ? "Use a relative path inside this project."
         : likec4 && (!view || /[\s\x00-\x1f#/?\\]/.test(view)) ? "Add a LikeC4 view ID after #." : undefined;
-      return sketches.push({ href, path, view, error, label: text || (path ?? href).split("/").at(-1)! }) - 1;
+      return sketches.push({ href, raw, path, view, error, label: text || (path ?? href).split("/").at(-1)!, line: 1 }) - 1;
     } catch (error) {
       if (!(error instanceof URIError)) throw error;
       return;
     }
   });
+  const starts = [0];
+  for (const line of content.split("\n")) starts.push(starts.at(-1)! + line.length + 1);
+  const occurrences = new Map<number, Map<string, { indices: number[]; endLine: number }>>();
+  for (const [index, { line, endLine, section }] of positions) {
+    const sketch = sketches[index];
+    sketch.line = line;
+    sketch.section = section;
+    let block = occurrences.get(line);
+    if (!block) occurrences.set(line, block = new Map());
+    let images = block.get(sketch.raw);
+    if (!images) block.set(sketch.raw, images = { indices: [], endLine });
+    images.indices.push(index);
+  }
+  for (const [line, block] of occurrences) {
+    const start = starts[line - 1];
+    for (const [raw, { indices, endLine }] of block) {
+      const source = content.slice(start, starts[endLine - 1]);
+      const offsets: number[] = [];
+      for (let offset = source.indexOf(raw); offset !== -1; offset = source.indexOf(raw, offset + raw.length)) offsets.push(offset);
+      // Do not guess if the same source also occurs as inline code or escaped text.
+      if (offsets.length !== indices.length) continue;
+      for (const [position, index] of indices.entries()) {
+        sketches[index].offset = start + offsets[position];
+        sketches[index].line += source.slice(0, offsets[position]).split("\n").length - 1;
+      }
+    }
+  }
   return { html, sketches };
 }
 
@@ -93,7 +133,11 @@ export function sketchTargets(preview: ReturnType<typeof parseMarkdownDocument> 
   return [...targets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, target]) => target);
 }
 
-export function withSketchImages(preview: ReturnType<typeof parseMarkdownDocument>, assets: SketchAssets) {
+export function withSketchImages(
+  preview: ReturnType<typeof parseMarkdownDocument>,
+  assets: SketchAssets,
+  projectHasFile?: (path: string) => boolean,
+) {
   if (!preview.sketches.length) return preview.html;
   const template = document.createElement("template");
   template.innerHTML = preview.html;
@@ -102,6 +146,7 @@ export function withSketchImages(preview: ReturnType<typeof parseMarkdownDocumen
     const sketch = preview.sketches[Number(index)];
     if (!sketch) continue;
     placeholder.removeAttribute("data-sketch");
+    if (projectHasFile && index) placeholder.dataset.referenceIndex = index;
     const asset = sketch.error ? { error: sketch.error } : sketch.path
       ? assets.get(assetKey({ path: sketch.path, view: sketch.view })) : undefined;
     if (asset && "src" in asset) {
@@ -110,6 +155,10 @@ export function withSketchImages(preview: ReturnType<typeof parseMarkdownDocumen
       image.src = asset.src;
       image.alt = sketch.label;
       placeholder.replaceWith(image);
+      if (projectHasFile && index) {
+        image.dataset.referenceIndex = index;
+        image.after(openOriginal(index, sketch.label));
+      }
     } else if (asset && "data" in asset) {
       const view = document.createElement("span");
       view.className = "markdown-likec4";
@@ -117,12 +166,31 @@ export function withSketchImages(preview: ReturnType<typeof parseMarkdownDocumen
       view.setAttribute("role", "img");
       view.setAttribute("aria-label", sketch.label);
       placeholder.replaceWith(view);
+      if (projectHasFile && index) {
+        view.dataset.referenceIndex = index;
+        view.after(openOriginal(index, sketch.label));
+      }
     } else {
       placeholder.className = "markdown-sketch-status";
       placeholder.textContent = asset ? `${sketch.label} (${sketch.href}) · ${asset.error}` : `Loading ${sketch.label}…`;
+      if (asset && index && sketch.path && projectHasFile?.(sketch.path)) {
+        placeholder.after(openOriginal(index, sketch.label, isLikeC4(sketch.path)));
+      }
     }
   }
   return template.innerHTML;
+}
+
+function openOriginal(index: string, label: string, modelSource = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.openSketch = index;
+  button.className = "markdown-open-sketch";
+  if (modelSource) button.dataset.modelSource = "";
+  const action = modelSource ? "Open model source" : "Open original";
+  button.textContent = action;
+  button.setAttribute("aria-label", `${action}: ${label}`);
+  return button;
 }
 
 export async function readSketchModel(project: string, path: string, signal?: AbortSignal) {

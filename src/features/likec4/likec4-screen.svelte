@@ -118,6 +118,13 @@
     preview?.render(id);
   }
 
+  $effect(() => {
+    const requested = project.referenceView;
+    if (requested?.path !== path || !requested.view || project.contextEditor || !views.some(view => view.id === requested.view)) return;
+    untrack(() => choose(requested.view!));
+    project.referenceView = undefined;
+  });
+
   function goToLine(line: number) {
     const lines = source.split("\n");
     const from = lines.slice(0, Math.min(line - 1, lines.length - 1)).reduce((n, text) => n + text.length + 1, 0);
@@ -225,6 +232,7 @@
   {/key}
 {:else}
   <DiagramHeader filePath={path} saveStatus={status} chatLabel="Model chat" chatOpen={session?.open}
+    onReferences={selected ? () => project.showReferences({ path: config?.path ?? path, view: selected }) : undefined}
     onChat={session ? () => { if (session) session.open = !session.open; } : undefined}
     onHistory={session ? () => chat?.history() : undefined} />
 {/if}

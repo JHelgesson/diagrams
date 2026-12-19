@@ -20,6 +20,11 @@ import type { QuickAddResult } from "@/api/shell";
 import { ModelSession } from "@/features/likec4/session.svelte";
 import { containingModel, isLikeC4, isSource } from "@/features/likec4/files";
 import { isMarkdownFile, parentFolder } from "@/features/context/context-scope";
+import type { SketchTarget } from "@/features/context/markdown-sketches";
+import {
+  planRenameRepairs, referencesTo, scanProjectReferences,
+  type ReferenceCatalog, type ReferenceOccurrence, type ReferenceRepair,
+} from "@/features/context/project-references";
 import { createDiagram } from "./diagram-creation";
 import { EntryDialogState, type NewEntryKind } from "./entry-dialog-state.svelte";
 
@@ -78,6 +83,13 @@ export class ProjectFilesController {
   contextEditor = $state<string>();
   contextFolder = $state<string>();
   contextCreateFolder = $state<string>();
+  referenceCatalog = $state.raw<ReferenceCatalog>();
+  referenceView = $state<SketchTarget>();
+  referenceDialog = $state<"check" | "usage" | "repairs">();
+  referenceRepairs = $state.raw<ReferenceRepair[]>([]);
+  manualReferenceRepairs = $state.raw<ReferenceOccurrence[]>([]);
+  contextLocation = $state.raw<ReferenceOccurrence>();
+  private referenceScan?: Promise<ReferenceCatalog>;
 
   readonly dialog = new EntryDialogState();
   private flushActiveDiagram: () => Promise<boolean> = async () => true;
@@ -134,21 +146,28 @@ export class ProjectFilesController {
   contextHasChanges = () => this.contextSession?.dirty() ?? false;
   flushContext = () => this.contextSession?.flush() ?? Promise.resolve(true);
 
-  openContextFile = async (path: string) => {
-    if (path === this.contextEditor || !(await this.flushContext())) return;
+  openContextFile = async (path: string, location?: ReferenceOccurrence) => {
+    if (path === this.contextEditor) {
+      this.contextLocation = location && { ...location };
+      return;
+    }
+    if (!(await this.flushContext())) return;
     if (this.activePath && (isLikeC4(this.activePath) || getDiagramDefinition(this.activePath)?.type === "excalidraw")
       && !(await this.flushActiveDiagram())) return;
     this.contextEditor = path;
+    this.contextLocation = location;
   };
 
   closeContextFile = async () => {
     if (!(await this.flushContext())) return false;
     this.contextEditor = undefined;
+    this.contextLocation = undefined;
     return true;
   };
 
   discardContextFile = () => {
     this.contextEditor = undefined;
+    this.contextLocation = undefined;
   };
 
   flushWorkspace = async () => {
@@ -173,6 +192,7 @@ export class ProjectFilesController {
         this.refreshContext(),
       ]);
       this.tree = tree;
+      this.invalidateReferences();
       for (const path of this.sessions.keys()) {
         if (containingModel(tree, path)?.path !== path) this.sessions.delete(path);
       }
@@ -198,6 +218,7 @@ export class ProjectFilesController {
       throw new Error("Save or close the open Markdown file before applying a proposal.");
     }
     await projectsApi.writeContext(this.projectName, path, expected, content);
+    this.invalidateReferences();
     if (this.contextEditor === path) this.contextSession?.synchronize(content);
   };
 
@@ -262,6 +283,55 @@ export class ProjectFilesController {
     if (!(await this.closeContextFile())) return;
     if (this.activePath !== node.path && await this.flushActiveDiagram()) await goto(diagramHref(this.projectName, node.path));
   };
+
+  openSketch = async (target: SketchTarget) => {
+    if (!(await this.flushWorkspace())) return;
+    if (target.view) {
+      const config = containingModel(this.tree, target.path);
+      this.selectedModelViews.set(config ? parentFolder(config.path) : target.path, target.view);
+      this.referenceView = { ...target };
+    }
+    await this.openFile({ name: target.path.split("/").at(-1)!, path: target.path, kind: "file", children: [] });
+  };
+
+  hasProjectFile = (path: string) => {
+    let children = this.tree;
+    for (const segment of path.split("/")) {
+      const entry = children.find(node => node.name === segment);
+      if (!entry) return false;
+      if (entry.path === path) return entry.kind === "file";
+      children = entry.children;
+    }
+    return false;
+  };
+
+  invalidateReferences = () => {
+    this.referenceScan = undefined;
+    // Keep the last result visible while a new scan is requested.
+  };
+
+  loadReferences = async (fresh = false) => {
+    if (fresh || !this.referenceScan) {
+      const scan = (fresh ? projectsApi.listTree(this.projectName) : Promise.resolve(this.tree))
+        .then(tree => scanProjectReferences(this.projectName, tree));
+      this.referenceScan = scan;
+      scan.then(catalog => {
+        if (this.referenceScan === scan) this.referenceCatalog = catalog;
+      }, () => {
+        if (this.referenceScan === scan) this.referenceScan = undefined;
+      });
+    }
+    return this.referenceScan;
+  };
+
+  referenceTarget = $state<SketchTarget>();
+
+  showReferences = (target: SketchTarget) => {
+    this.referenceTarget = target;
+    this.referenceDialog = "usage";
+  };
+
+  linkedContext = (target: SketchTarget) => referencesTo(this.referenceCatalog, this.tree, target);
 
   openCreateDialog = (parentPath: string, kind: NewEntryKind) => {
     this.dialog.openCreate(parentPath, kind);
@@ -343,11 +413,12 @@ export class ProjectFilesController {
           this.dialog.error = "Save the current document before renaming it.";
           return;
         }
-        if ((affectsContext || affectsDiagram) && !(await this.flushContext())) {
+        if (!(await this.flushContext())) {
           this.dialog.error = "Save or close the current Markdown file before renaming it.";
           return;
         }
 
+        const catalog = await this.loadReferences(true);
         const newPath = await projectsApi.renameEntry(this.projectName, oldPath, name, kind);
         this.dialog.open = false;
 
@@ -357,6 +428,13 @@ export class ProjectFilesController {
         }
         if (affectsContext && context) this.contextEditor = newPath + context.slice(oldPath.length);
         await this.refreshTree();
+        const { repairs, manual } = planRenameRepairs(catalog, oldPath, newPath);
+        if (repairs.length || manual.length) {
+          this.referenceRepairs = repairs;
+          this.manualReferenceRepairs = manual;
+          this.referenceDialog = "repairs";
+        }
+        if (catalog.readErrors.length) toast.warning("Some Markdown files could not be checked for link updates.");
       }
     } catch (cause) {
       this.dialog.error = errorMessage(cause);

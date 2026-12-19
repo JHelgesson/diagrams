@@ -10,7 +10,7 @@ function escapeHtml(text: string) {
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-function createMarkdown(renderImage?: (image: Tokens.Image) => string | undefined) {
+function createMarkdown(renderImage?: (image: Tokens.Image) => string | undefined, referenceCount = 0) {
   return new Marked({
     gfm: true,
     breaks: true,
@@ -21,6 +21,10 @@ function createMarkdown(renderImage?: (image: Tokens.Image) => string | undefine
         const label = this.parser.parseInline(tokens);
         if (webUrl.test(href)) {
           return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        }
+        const citation = /^project-reference:([1-9]\d*)$/.exec(href);
+        if (citation && Number(citation[1]) <= referenceCount) {
+          return `<button type="button" data-chat-reference="${citation[1]}">${label}</button>`;
         }
         if (renderImage && href.startsWith("#")) {
           return `<a data-markdown-fragment="${escapeHtml(href.slice(1))}">${label}</a>`;
@@ -57,7 +61,8 @@ function canReview(block: Tokens.Code) {
   return Boolean(block.text.trim()) && isClosedFence(block) && !hasOmissions(block.text);
 }
 
-function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = false) {
+function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = false, referenceCount = 0) {
+  if (referenceCount) parser = createMarkdown(undefined, referenceCount);
   let line = 1;
   const html = includeSketches ? tokens.map(token => {
     const start = line;
@@ -65,13 +70,14 @@ function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = fa
     const block = parser.parser([token]);
     return block ? `<span data-markdown-line="${start}"></span>${block}` : "";
   }).join("") : parser.parser(tokens);
-  const markers = includeSketches ? ["data-sketch", "data-markdown-line", "data-markdown-fragment"] : [];
+  const markers = includeSketches ? ["data-sketch", "data-markdown-line", "data-markdown-fragment"] :
+    referenceCount ? ["data-chat-reference"] : [];
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       "a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "input",
       "li", "ol", "p", "pre", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul",
     ],
-    ADD_TAGS: includeSketches ? ["span"] : [],
+    ADD_TAGS: includeSketches ? ["span"] : referenceCount ? ["button"] : [],
     ALLOWED_ATTR: ["href", ...nonUrlAttributes, ...markers],
     ADD_URI_SAFE_ATTR: [...nonUrlAttributes, ...markers],
     ALLOWED_URI_REGEXP: webUrl,
@@ -80,8 +86,8 @@ function renderMarkdown(tokens: Token[], parser = markdown, includeSketches = fa
   }).trim();
 }
 
-export function renderMarkdownPreview(content: string) {
-  return renderMarkdown(markdown.lexer(content));
+export function renderMarkdownPreview(content: string, referenceCount = 0) {
+  return renderMarkdown(markdown.lexer(content), markdown, false, referenceCount);
 }
 
 export function renderMarkdownSketches(content: string, register: (image: Tokens.Image) => number | undefined) {
@@ -117,7 +123,23 @@ export function renderMarkdownSketches(content: string, register: (image: Tokens
     if (id) link.setAttribute("href", "#" + id);
     else link.replaceWith(...link.childNodes);
   }
-  return template.innerHTML;
+  const positions = new Map<number, { line: number; endLine: number; section?: string }>();
+  const pending: number[] = [];
+  let line = 1;
+  let section: string | undefined;
+  const finish = (endLine: number) => {
+    for (const index of pending.splice(0)) positions.set(index, { line, endLine, section });
+  };
+  for (const element of template.content.querySelectorAll<HTMLElement>("[data-markdown-line],h1,h2,h3,h4,h5,h6,[data-sketch]")) {
+    if (element.dataset.markdownLine) {
+      const next = Number(element.dataset.markdownLine);
+      finish(next);
+      line = next;
+    } else if (element.dataset.sketch !== undefined) pending.push(Number(element.dataset.sketch));
+    else section = element.textContent?.trim() || undefined;
+  }
+  finish(content.split("\n").length + 1);
+  return { html: template.innerHTML, positions };
 }
 
 function isContextReplacement(token: Token): token is Tokens.Code {
@@ -138,7 +160,7 @@ function isContextBlock(token: Token): token is Tokens.Code {
     /^ {0,3}(?:#{1,6}[ \t]+\S|>\s*\S|[-*+][ \t]+\S|\d+\.[ \t]+\S)/m.test(token.text);
 }
 
-export function parseContextResponse(content: string, interrupted = false) {
+export function parseContextResponse(content: string, interrupted = false, referenceCount = 0) {
   const tokens = markdown.lexer(content);
   const blocks = tokens.filter(isContextReplacement);
   const diagramBlock = tokens.some(isMermaidBlock);
@@ -150,7 +172,7 @@ export function parseContextResponse(content: string, interrupted = false) {
     : [];
   const displayedSeparately = new Set<Token>(target ? [target] : examples);
   return {
-    html: renderMarkdown(tokens.filter((token) => !displayedSeparately.has(token))),
+    html: renderMarkdown(tokens.filter((token) => !displayedSeparately.has(token)), markdown, false, referenceCount),
     replacement: target?.text,
     wrongTarget,
     examples: examples.map((block) => block.text),
@@ -163,10 +185,12 @@ export type ChatPart = { kind: "markdown"; html: string } | { kind: "proposal" |
 export async function parseChatMarkdown(content: string, {
   interrupted = false,
   mode = "ask",
+  referenceCount = 0,
   validateReplacement,
 }: {
   interrupted?: boolean;
   mode?: DiagramChatMode;
+  referenceCount?: number;
   validateReplacement?: (code: string) => Promise<boolean>;
 } = {}): Promise<{ parts: ChatPart[]; issue?: ProposalIssue }> {
   try {
@@ -193,7 +217,7 @@ export async function parseChatMarkdown(content: string, {
     let start = 0;
     function appendMarkdown(end: number) {
       if (end === start) return;
-      const html = renderMarkdown(tokens.slice(start, end));
+      const html = renderMarkdown(tokens.slice(start, end), markdown, false, referenceCount);
       if (html) parts.push({ kind: "markdown", html });
     }
 

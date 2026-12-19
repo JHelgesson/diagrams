@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import ContextDialogs from "@/features/context/context-dialogs.svelte";
+  import ReferenceDialog from "@/features/context/reference-dialog.svelte";
   import EntryDialog from "./components/entry-dialog.svelte";
   import MoveEntryToTrashDialog from "./components/move-entry-to-trash-dialog.svelte";
   import ProjectDialog from "./components/project-dialog.svelte";
@@ -90,3 +91,8 @@
   <NewViewDialog folder={project.viewFolder} />
 {/if}
 <ContextDialogs />
+{#if project.referenceDialog}
+  {#key project.referenceDialog}
+    <ReferenceDialog mode={project.referenceDialog} />
+  {/key}
+{/if}

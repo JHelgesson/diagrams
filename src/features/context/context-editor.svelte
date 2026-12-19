@@ -58,13 +58,54 @@
   let mountedViews = $state.raw<{ preview: typeof preview; assets: SketchAssets }>();
   let matchingAssets = $derived(renderedSketches?.paths === sketchKeys && renderedSketches.tree === project.tree
     ? renderedSketches.assets : undefined);
-  let html = $derived(preview ? withSketchImages(preview, matchingAssets ?? noAssets) : "");
+  let html = $derived(preview ? withSketchImages(preview, matchingAssets ?? noAssets, project.hasProjectFile) : "");
   let renderingSketches = $derived(sketchKeys !== "[]" && !matchingAssets
     || Boolean(matchingAssets && [...matchingAssets.values()].some(asset => "data" in asset)
       && (mountedViews?.assets !== matchingAssets || mountedViews.preview !== preview)));
 
   $effect(() => {
     if (sourceScroll && previewScroll && previewArticle) return syncMarkdownScroll(sourceScroll, previewScroll, previewArticle, 1);
+  });
+
+  $effect(() => {
+    const article = previewArticle;
+    if (!article) return;
+    function open(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLElement>("button[data-open-sketch]");
+      if (!button) return;
+      const sketch = preview?.sketches[Number(button.dataset.openSketch)];
+      if (sketch?.path) {
+        const view = button.hasAttribute("data-model-source") ? undefined : sketch.view;
+        void project.openSketch({ path: sketch.path, view });
+      }
+    }
+    article.addEventListener("click", open);
+    return () => article.removeEventListener("click", open);
+  });
+
+  $effect(() => {
+    const location = project.contextLocation;
+    const article = previewArticle;
+    if (location?.document !== path || !article || !preview || renderingSketches) return;
+    const matches = preview.sketches
+      .map((sketch, index) => ({ sketch, index }))
+      .filter(({ sketch }) => sketch.raw === location.sketch.raw);
+    const index = matches.find(match => match.index === location.index)?.index
+      ?? (matches.length === 1 ? matches[0].index : undefined);
+    untrack(() => setMode("view"));
+    void tick().then(() => {
+      if (project.contextLocation !== location) return;
+      const element = index === undefined ? undefined : article.querySelector<HTMLElement>(`[data-reference-index="${index}"]`);
+      if (element) {
+        element.tabIndex = -1;
+        element.focus({ preventScroll: true });
+        element.scrollIntoView({ block: "center" });
+      } else {
+        article.querySelector(`[data-markdown-line="${location.sketch.line}"]`)?.scrollIntoView({ block: "center" });
+      }
+      project.contextLocation = undefined;
+    });
   });
 
   function setMode(next: "view" | "edit") {
@@ -192,6 +233,7 @@
     savePromise = projectsApi.writeContext(project.projectName, path, saved, content)
       .then(() => {
         saved = content;
+        project.invalidateReferences();
         saveStatus = "saved";
         return true;
       })
@@ -417,5 +459,17 @@
   :global([data-markdown-line]) {
     display: block;
     height: 0;
+  }
+  :global(.markdown-open-sketch) {
+    margin-block: 0.25rem 0.75rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    color: var(--primary);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  :global(.markdown-open-sketch:hover) {
+    background: var(--muted);
   }
 </style>

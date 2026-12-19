@@ -65,8 +65,8 @@ export const aiApi = {
     invoke<DiagramChatExchange[]>("get_diagram_chat_history", { project, path }),
   chatAboutDiagram: (
     project: string, path: string, source: string, question: string, mode: DiagramChatMode,
-    contextPaths: string[], contextTarget?: string,
+    contextPaths: string[], contextTarget?: string, referencePaths?: string[],
   ) => invoke<DiagramChatExchange[]>("chat_about_diagram", {
-    project, path, source, question, mode, contextPaths, contextTarget,
+    project, path, source, question, mode, contextPaths, contextTarget, referencePaths,
   }),
 };

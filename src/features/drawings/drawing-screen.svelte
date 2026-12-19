@@ -111,6 +111,7 @@
   {/key}
 {:else}
   <DiagramHeader filePath={path} saveStatus={ready ? drawing.status : "idle"}
+    onReferences={() => project.showReferences({ path })}
     onHistory={ready ? history : undefined} canExport={ready && !exporting} copying={exporting}
     onCopy={() => exportImage("copy")} onExport={() => exportImage("png")} onExportSvg={() => exportImage("svg")} />
 {/if}

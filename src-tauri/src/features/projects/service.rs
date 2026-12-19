@@ -219,6 +219,7 @@ impl ProjectService {
         project: &str,
         diagram_path: &str,
         paths: Vec<String>,
+        reference_paths: Vec<String>,
     ) -> Result<Vec<ContextDocument>, ProjectError> {
         let root = self.project_root(project)?;
         let diagram = if is_likec4_config(Path::new(diagram_path)) {
@@ -230,11 +231,16 @@ impl ProjectService {
             .parent()
             .ok_or_else(|| ProjectError::invalid_path("The diagram folder is unavailable."))?;
         let mut documents = Vec::new();
-        for path in paths {
+        let requested = paths
+            .into_iter()
+            .map(|path| (path, false))
+            .chain(reference_paths.into_iter().map(|path| (path, true)));
+        for (path, explicit_reference) in requested {
             let file = self.context_file(&root, &path)?;
-            if !file
-                .parent()
-                .is_some_and(|parent| folder.starts_with(parent))
+            if !explicit_reference
+                && !file
+                    .parent()
+                    .is_some_and(|parent| folder.starts_with(parent))
             {
                 return Err(ProjectError::invalid_path(
                     "Context files must belong to the diagram folder or one of its parent folders.",

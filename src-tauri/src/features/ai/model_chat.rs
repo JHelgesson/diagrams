@@ -1,4 +1,5 @@
 use super::{
+    diagram_chat::{citation_map, CITATION_INSTRUCTIONS},
     error::AiError,
     model::{ChatMessage, ChatRole, DiagramChatExchange, DiagramChatMode},
 };
@@ -19,6 +20,8 @@ pub struct ModelQuestion {
     pub view: String,
     pub diagnostics: String,
     pub context_paths: Vec<String>,
+    #[serde(default)]
+    pub reference_paths: Vec<String>,
     pub context_target: Option<String>,
     pub repair: Option<ModelRepair>,
     pub expected: ModelSources,
@@ -133,6 +136,10 @@ pub fn messages(
         "Answer in Markdown. Discuss and explain. For applicable changes direct the user to Edit model or Edit context."
     };
     let mut system = SYSTEM.to_owned();
+    if !context.is_empty() {
+        system.push('\n');
+        system.push_str(CITATION_INSTRUCTIONS);
+    }
     if request.context_target.is_none() {
         system.push_str(&format!("\n{C4_VIEWS}\n{IDENTIFIERS}\n{SYNTAX}"));
         if request.repair.is_some() || request.diagnostics.contains("unexpected character") {
@@ -170,7 +177,7 @@ pub fn messages(
     }
     let payload = serde_json::json!({
         "modelFiles": request.expected,"activeFile":request.active_file,"activeView":request.view,
-        "diagnostics":request.diagnostics,"markdownReferences":context,"editableMarkdownTarget":request.context_target,
+        "diagnostics":request.diagnostics,"markdownReferences":context,"citationMap":citation_map(context),"editableMarkdownTarget":request.context_target,
         "failedProposalAndErrors":request.repair.as_ref().map(|repair| serde_json::json!({
             "proposal": proposal_json(&repair.proposal).unwrap_or_else(|| repair.proposal.clone().into()),
             "diagnostics": repair.diagnostics
