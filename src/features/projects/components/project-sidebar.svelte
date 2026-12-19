@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
-  import { resolve } from "$app/paths";
   import Check from "@lucide/svelte/icons/check";
   import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
   import FileText from "@lucide/svelte/icons/file-text";
@@ -28,6 +27,7 @@
 
   let { activePath }: { activePath: string | null } = $props();
   const project = getProjectFilesContext();
+  const sidebar = Sidebar.useSidebar();
   let query = $state("");
   let filter = $derived(query.trim().normalize("NFC").toLocaleLowerCase());
   let matches = $derived(filter ? matchingPaths(project.tree, filter) : undefined);
@@ -55,6 +55,7 @@
     const path = activePath;
     if (!path) return;
     untrack(() => {
+      if (sidebar.openMobile) sidebar.setOpenMobile(false);
       const parts = path.split("/");
       for (let depth = 1; depth < parts.length; depth++) expanded.set(parts.slice(0, depth).join("/"), true);
     });
@@ -205,7 +206,7 @@
 
   <Sidebar.Footer class="border-sidebar-border border-t p-1.5">
     <Button
-      href={resolve("/settings")}
+      href={project.settingsHref()}
       onclick={event => {
         if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         event.preventDefault();

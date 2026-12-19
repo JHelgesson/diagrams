@@ -3,12 +3,17 @@
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import { errorMessage, projectsApi, type Project } from "@/api/projects";
+  import { shellApi } from "@/api/shell";
   import ProjectChooser from "./components/project-chooser.svelte";
+  import ProjectDialog from "./components/project-dialog.svelte";
 
   let projects = $state<Project[]>([]);
   let error = $state("");
   let loading = $state(true);
   let creating = $state(false);
+  let createOpen = $state(false);
+  let createError = $state("");
+  let currentProject = $state<string | null>(null);
 
   onMount(loadProjects);
 
@@ -17,7 +22,10 @@
     error = "";
 
     try {
-      projects = await projectsApi.listProjects();
+      [projects, currentProject] = await Promise.all([
+        projectsApi.listProjects(),
+        shellApi.getCurrentProject().catch(() => null),
+      ]);
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -27,29 +35,31 @@
 
   async function createProject(name: string) {
     creating = true;
-    error = "";
+    createError = "";
 
     try {
       const project = await projectsApi.createProject(name);
+      createOpen = false;
       await goto(resolve("/projects/[project]", { project: project.name }));
     } catch (cause) {
-      error = errorMessage(cause);
+      createError = errorMessage(cause);
     } finally {
       creating = false;
     }
   }
 
-  function openProject(name: string) {
-    return goto(resolve("/projects/[project]", { project: name }));
+  function openCreate() {
+    createError = "";
+    createOpen = true;
   }
 </script>
 
 <ProjectChooser
   {projects}
+  {currentProject}
   {loading}
-  {creating}
   {error}
-  oncreate={createProject}
-  onopen={openProject}
+  onnew={openCreate}
   onrefresh={loadProjects}
 />
+<ProjectDialog bind:open={createOpen} busy={creating} error={createError} onsubmit={createProject} />

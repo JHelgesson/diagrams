@@ -491,7 +491,13 @@ export class ProjectFilesController {
     if (await this.flushWorkspace()) await goto(resolve("/"));
   };
 
+  settingsHref = () => {
+    const query = new URLSearchParams({ project: this.projectName });
+    if (this.activePath) query.set("file", this.activePath);
+    return `${resolve("/settings")}?${query}`;
+  };
+
   openSettings = async () => {
-    if (await this.flushWorkspace()) await goto(resolve("/settings"));
+    if (await this.flushWorkspace()) await goto(this.settingsHref());
   };
 }

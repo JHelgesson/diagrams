@@ -2,6 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
   import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
   import { Spinner } from "$lib/components/ui/spinner";
 
   let {
@@ -25,7 +26,7 @@
   function submit(event: SubmitEvent) {
     event.preventDefault();
     const projectName = name.trim();
-    if (projectName) onsubmit(projectName);
+    if (projectName && !busy) onsubmit(projectName);
   }
 </script>
 
@@ -39,21 +40,19 @@
     </Dialog.Header>
 
     <form class="grid gap-4" onsubmit={submit}>
-      <Input
-        bind:value={name}
-        aria-label="New project name"
-        placeholder="Project name"
-        disabled={busy}
-        autofocus
-      />
+      <div class="grid gap-1.5">
+        <Label for="new-project-name">Project name</Label>
+        <Input id="new-project-name" bind:value={name} placeholder="e.g. Delivery architecture"
+          class="rounded-md" disabled={busy} autofocus />
+      </div>
       {#if error}
         <p class="text-destructive text-xs" role="alert">{error}</p>
       {/if}
       <Dialog.Footer>
-        <Button variant="outline" onclick={() => (open = false)} disabled={busy}>
+        <Button type="button" class="rounded-md" variant="outline" onclick={() => (open = false)} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" disabled={busy || !name.trim()}>
+        <Button type="submit" class="rounded-md" disabled={busy || !name.trim()}>
           {#if busy}
             <Spinner />
           {/if}

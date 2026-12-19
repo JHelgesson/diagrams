@@ -95,22 +95,21 @@
   <title>New diagram | Diagram Studio</title>
 </svelte:head>
 
-<main class="bg-muted/30 grid min-h-screen place-items-center p-4">
-  <Card.Root class="w-full max-w-md">
-    <Card.Header>
+<main class="bg-sidebar min-h-svh p-4">
+  <Card.Root class="mx-auto w-full max-w-md gap-0 overflow-hidden rounded-lg py-0 shadow-none ring-0">
+    <Card.Header class="border-b px-4 py-3 pb-3!">
       <div class="flex items-center gap-3">
-        <div class="bg-primary/10 text-primary grid size-10 place-items-center rounded-2xl">
-          <FilePlusIcon class="size-5" />
+        <div class="bg-primary/10 text-primary grid size-8 shrink-0 place-items-center rounded-md">
+          <FilePlusIcon class="size-4" aria-hidden="true" />
         </div>
         <div>
-          <Card.Title>New diagram</Card.Title>
-          <Card.Description>Create a Mermaid diagram in a project.</Card.Description>
+          <h1 class="text-base font-semibold">New Mermaid diagram</h1>
         </div>
       </div>
     </Card.Header>
 
     <form onsubmit={submit}>
-      <Card.Content class="grid gap-4">
+      <Card.Content class="grid gap-3 p-4">
         {#if loading}
           <div class="text-muted-foreground flex items-center gap-2 py-8 text-sm">
             <Spinner />
@@ -126,7 +125,7 @@
             <NativeSelect.Root
               id="quick-project"
               bind:value={project}
-              class="w-full"
+              class="w-full [&>select]:rounded-md"
               disabled={creating}
             >
               {#each projects as item (item.name)}
@@ -141,6 +140,7 @@
               id="quick-name"
               bind:value={name}
               placeholder="diagram.mmd"
+              class="rounded-md font-mono"
               disabled={creating}
               autofocus
             />
@@ -154,6 +154,7 @@
                 bind:value={description}
                 placeholder="A web application with an API gateway, services and a database."
                 rows={4}
+                class="rounded-md"
                 disabled={creating}
               />
             </div>
@@ -171,10 +172,11 @@
         {/if}
       </Card.Content>
 
-      <Card.Footer class="justify-end gap-2 border-t">
+      <Card.Footer class="bg-muted/25 justify-end gap-2 border-t px-4 py-3">
         <Button
           type="button"
           variant="outline"
+          class="rounded-md"
           disabled={creating}
           onclick={() => void shellApi.cancelQuickAdd()}
         >
@@ -182,6 +184,7 @@
         </Button>
         <Button
           type="submit"
+          class="rounded-md"
           disabled={loading || creating || !project || !name.trim()}
         >
           {#if creating}
@@ -189,7 +192,7 @@
           {:else}
             <FilePlusIcon />
           {/if}
-          {creating && creationStatus ? creationStatus.replace("...", "") : "Create"}
+          {creating ? "Creating…" : "Create diagram"}
         </Button>
       </Card.Footer>
     </form>

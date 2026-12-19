@@ -1,6 +1,5 @@
 <script lang="ts">
-  import FolderSyncIcon from "@lucide/svelte/icons/folder-sync";
-  import NetworkIcon from "@lucide/svelte/icons/network";
+  import LayoutGridIcon from "@lucide/svelte/icons/layout-grid";
   import Settings2Icon from "@lucide/svelte/icons/settings-2";
   import { Button } from "$lib/components/ui/button";
   import * as Sidebar from "$lib/components/ui/sidebar";
@@ -16,31 +15,20 @@
   } = $props();
 </script>
 
-<header class="flex min-h-16 items-center justify-between gap-4 border-b px-4 sm:px-5">
-  <div class="flex min-w-0 items-center gap-3">
+<header class="bg-background flex h-11 shrink-0 items-center justify-between gap-3 border-b px-2.5 sm:px-3">
+  <div class="flex min-w-0 items-center gap-2">
     <Sidebar.Trigger />
-    <div
-      class="bg-primary text-primary-foreground hidden size-9 shrink-0 items-center justify-center rounded-2xl shadow-sm sm:flex"
-    >
-      <NetworkIcon class="size-4" aria-hidden="true" />
-    </div>
-
-    <div class="min-w-0">
-      <h1 class="truncate text-sm font-semibold tracking-tight">{projectName}</h1>
-      <p class="text-muted-foreground truncate text-[0.65rem]">
-        Project files
-      </p>
-    </div>
+    <h1 class="truncate text-sm font-semibold tracking-tight" title={projectName}>{projectName}</h1>
   </div>
 
-  <div class="flex items-center gap-2">
-    <Button variant="outline" size="sm" onclick={onsettings}>
-      <Settings2Icon data-icon="inline-start" />
-      <span class="hidden sm:inline">Configure</span>
+  <div class="flex shrink-0 items-center gap-1">
+    <Button variant="ghost" size="sm" class="rounded-md" onclick={onsettings} aria-label="Project diagram defaults" title="Project diagram defaults">
+      <Settings2Icon aria-hidden="true" />
+      <span class="hidden sm:inline">Diagram defaults</span>
     </Button>
-    <Button variant="outline" size="sm" onclick={onswitchproject}>
-      <FolderSyncIcon data-icon="inline-start" />
-      <span class="hidden sm:inline">Switch project</span>
+    <Button variant="ghost" size="sm" class="rounded-md" onclick={onswitchproject} aria-label="All projects" title="All projects">
+      <LayoutGridIcon aria-hidden="true" />
+      <span class="hidden sm:inline">All projects</span>
     </Button>
   </div>
 </header>

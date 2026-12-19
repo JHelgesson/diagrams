@@ -1,144 +1,121 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
   import FolderIcon from "@lucide/svelte/icons/folder";
   import FolderPlusIcon from "@lucide/svelte/icons/folder-plus";
-  import NetworkIcon from "@lucide/svelte/icons/network";
+  import SearchIcon from "@lucide/svelte/icons/search";
   import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
   import SettingsIcon from "@lucide/svelte/icons/settings";
+  import XIcon from "@lucide/svelte/icons/x";
   import { Button } from "$lib/components/ui/button";
-  import * as Card from "$lib/components/ui/card";
   import { Input } from "$lib/components/ui/input";
   import { Spinner } from "$lib/components/ui/spinner";
   import type { Project } from "@/api/projects";
 
   let {
-    projects,
-    loading = false,
-    creating = false,
-    error = "",
-    oncreate,
-    onopen,
-    onrefresh,
+    projects, currentProject, loading, error, onnew, onrefresh,
   }: {
     projects: Project[];
-    loading?: boolean;
-    creating?: boolean;
-    error?: string;
-    oncreate: (name: string) => void;
-    onopen: (name: string) => void;
+    currentProject: string | null;
+    loading: boolean;
+    error: string;
+    onnew: () => void;
     onrefresh: () => void;
   } = $props();
 
-  let projectName = $state("");
+  let query = $state("");
+  let search = $state<HTMLInputElement | null>(null);
+  let term = $derived(query.trim().normalize("NFC").toLocaleLowerCase());
+  let matches = $derived(projects
+    .filter(project => project.name.normalize("NFC").toLocaleLowerCase().includes(term))
+    .sort((a, b) => Number(b.name === currentProject) - Number(a.name === currentProject)));
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    const name = projectName.trim();
-    if (!name) return;
-    oncreate(name);
+  function clearSearch() {
+    query = "";
+    search?.focus();
   }
 </script>
 
-<main class="bg-muted/30 grid min-h-screen place-items-center p-4 sm:p-8">
-  <Card.Root class="w-full max-w-2xl gap-0 overflow-hidden py-0 shadow-lg">
-    <Card.Header class="border-b px-6 py-6 sm:px-8">
-      <div class="flex items-center gap-4">
-        <div
-          class="bg-primary text-primary-foreground flex size-11 items-center justify-center rounded-2xl"
-        >
-          <NetworkIcon class="size-5" aria-hidden="true" />
-        </div>
-        <div>
-          <Card.Title>Choose a project</Card.Title>
-          <Card.Description class="mt-1">
-            Diagram projects are stored in ~/.kumi-diagrams
-          </Card.Description>
-        </div>
-      </div>
-      <Card.Action>
-        <div class="flex items-center">
-          <Button
-            href={resolve("/settings")}
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Settings"
-          >
-            <SettingsIcon />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Refresh projects"
-            disabled={loading}
-            onclick={onrefresh}
-          >
-            <RefreshCwIcon class={loading ? "animate-spin" : ""} />
-          </Button>
-        </div>
-      </Card.Action>
-    </Card.Header>
-
-    <Card.Content class="grid gap-6 p-6 sm:p-8">
-      <form class="flex gap-2" onsubmit={submit}>
-        <Input
-          bind:value={projectName}
-          aria-label="New project name"
-          placeholder="New project name"
-          disabled={creating}
-        />
-        <Button type="submit" disabled={creating || !projectName.trim()}>
-          {#if creating}
-            <Spinner />
-          {:else}
-            <FolderPlusIcon data-icon="inline-start" />
-          {/if}
-          Create
+<main class="bg-sidebar min-h-svh">
+  <div class="mx-auto max-w-4xl px-4 py-6 sm:px-7 sm:py-8">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Projects</h1>
+      <div class="flex items-center gap-2">
+        <Button href={resolve("/settings")} variant="ghost" size="sm" class="rounded-md" aria-label="Settings" title="Settings">
+          <SettingsIcon aria-hidden="true" />
+          <span class="hidden sm:inline">Settings</span>
         </Button>
-      </form>
+        <Button size="sm" class="rounded-md" onclick={onnew}>
+          <FolderPlusIcon aria-hidden="true" /> New project
+        </Button>
+      </div>
+    </header>
 
-      {#if error}
-        <p class="text-destructive text-xs" role="alert">{error}</p>
+    <section aria-label="Local projects" class="bg-card mt-5 overflow-hidden rounded-lg border" aria-busy={loading}>
+      {#if projects.length || error}
+        <div class="flex items-center justify-between gap-3 border-b px-3 py-2 sm:px-4">
+          {#if projects.length}
+            <div class="relative w-full max-w-sm">
+              <SearchIcon class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" aria-hidden="true" />
+              <Input type="search" bind:ref={search} bind:value={query} aria-label="Find a project" placeholder="Find a project…"
+                class="h-8 rounded-md pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden" />
+              {#if query}
+                <Button aria-label="Clear project search" title="Clear search" variant="ghost" size="icon-xs"
+                  class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md" onclick={clearSearch}>
+                  <XIcon aria-hidden="true" />
+                </Button>
+              {/if}
+            </div>
+          {:else}
+            <span class="text-muted-foreground text-xs">Local projects</span>
+          {/if}
+          <Button aria-label="Refresh projects" title="Refresh projects" variant="ghost" size="icon-sm"
+            class="rounded-md" onclick={onrefresh} disabled={loading}>
+            <RefreshCwIcon class={loading ? "animate-spin" : ""} aria-hidden="true" />
+          </Button>
+        </div>
       {/if}
 
-      <section aria-label="Projects">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="text-xs font-semibold tracking-wider uppercase">Projects</h2>
-          <span class="text-muted-foreground text-xs">{projects.length}</span>
+      {#if error}
+        <div class="border-destructive/20 bg-destructive/5 border-b px-4 py-3" role="alert">
+          <p class="text-destructive text-sm">{error}</p>
         </div>
+      {/if}
 
-        {#if loading && projects.length === 0}
-          <div class="text-muted-foreground flex h-32 items-center justify-center gap-2 text-sm">
-            <Spinner />
-            Loading projects
-          </div>
-        {:else if projects.length === 0}
-          <div class="border-border bg-muted/20 grid h-32 place-items-center rounded-3xl border border-dashed">
-            <div class="text-center">
-              <FolderIcon class="text-muted-foreground mx-auto mb-2 size-5" />
-              <p class="text-sm font-medium">No projects yet</p>
-              <p class="text-muted-foreground mt-1 text-xs">Create one to get started.</p>
-            </div>
-          </div>
-        {:else}
-          <div class="grid gap-2 sm:grid-cols-2">
-            {#each projects as project (project.name)}
-              <a
-                href={resolve("/projects/[project]", {
-                  project: project.name,
-                })}
-                onclick={(event) => {
-                  event.preventDefault();
-                  onopen(project.name);
-                }}
-                class="hover:bg-muted focus-visible:ring-ring flex min-w-0 items-center gap-3 rounded-3xl border p-4 text-left transition-colors outline-none focus-visible:ring-2"
-              >
-                <FolderIcon class="text-primary size-4 shrink-0" />
-                <span class="truncate text-sm font-medium">{project.name}</span>
+      {#if loading && !projects.length}
+        <p class="text-muted-foreground flex min-h-32 items-center justify-center gap-2 text-sm" role="status">
+          <Spinner /> Loading projects…
+        </p>
+      {:else if matches.length}
+        <ul class="divide-border divide-y">
+          {#each matches as project (project.name)}
+            <li>
+              <a href={resolve("/projects/[project]", { project: project.name })}
+                title={project.name} class="group hover:bg-muted/50 focus-visible:ring-ring flex min-h-13 items-center gap-3 px-3 py-2 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset sm:px-4">
+                <span class="bg-primary/10 text-primary grid size-8 shrink-0 place-items-center rounded-md">
+                  <FolderIcon class="size-4" aria-hidden="true" />
+                </span>
+                <span class="min-w-0 flex-1 truncate text-sm font-medium">{project.name}</span>
+                {#if project.name === currentProject}
+                  <span class="text-muted-foreground shrink-0 text-xs">Last opened</span>
+                {/if}
+                <ArrowRightIcon class="text-muted-foreground group-hover:text-foreground size-4 shrink-0" aria-hidden="true" />
               </a>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    </Card.Content>
-  </Card.Root>
+            </li>
+          {/each}
+        </ul>
+      {:else if term}
+        <div class="grid min-h-32 content-center justify-items-center gap-2 p-4 text-center">
+          <p class="text-sm font-medium" role="status">No projects match your search.</p>
+          <Button variant="outline" size="sm" class="rounded-md" onclick={clearSearch}>Clear search</Button>
+        </div>
+      {:else if !error}
+        <div class="grid min-h-34 content-center justify-items-start gap-1 px-4 py-5 sm:px-5">
+          <p class="text-sm font-medium">No projects yet</p>
+          <p class="text-muted-foreground text-sm">Create a project to keep related diagrams and documents together.</p>
+        </div>
+      {/if}
+    </section>
+    <p class="text-muted-foreground mt-3 text-xs">Project folders are stored in <code>~/.kumi-diagrams</code>.</p>
+  </div>
 </main>

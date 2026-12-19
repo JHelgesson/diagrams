@@ -8,6 +8,7 @@
     cleanDiagramOverrides,
     configOptions,
     type DiagramConfigField,
+    type DiagramConfigLevel,
     type DiagramConfigOverrides,
     type ResolvedDiagramConfig,
   } from "../diagram-config";
@@ -20,6 +21,7 @@
     saveError = "",
     onretry,
     showPreview = false,
+    scope = "diagram",
   }: {
     value?: DiagramConfigOverrides;
     resolved: ResolvedDiagramConfig;
@@ -27,6 +29,7 @@
     saveError?: string;
     onretry?: () => void;
     showPreview?: boolean;
+    scope?: "global" | "project" | "diagram";
   } = $props();
 
   const sample = `flowchart LR
@@ -78,51 +81,58 @@
     { key: "look", label: "Mermaid look", options: configOptions.look },
     { key: "curve", label: "Connection curve", options: configOptions.curve },
   ] as const;
+
+  const defaultLabels: Record<DiagramConfigLevel, string> = {
+    application: "App default",
+    global: "Global default",
+    project: "Project default",
+    diagram: "Diagram setting",
+  };
+  let effectiveValues = $derived({
+    ...resolved.common,
+    ...resolved.types.mermaid,
+  });
 </script>
 
-<div class="grid gap-5">
-  <div class="grid gap-3 sm:grid-cols-2">
-    {#each fields as field (field.key)}
-      <div class="grid gap-1.5">
-        <Label for={`diagram-config-${field.key}`}>{field.label}</Label>
-        <NativeSelect.Root
-          id={`diagram-config-${field.key}`}
-          value={ownValue(field.key)}
-          class="w-full"
-          onchange={(event) =>
-            update(field.key, event.currentTarget.value)}
-        >
-          <NativeSelect.Option value="__inherit">
-            Inherit ({resolved.sources[field.key]})
-          </NativeSelect.Option>
-          {#each field.options as option (option[0])}
-            <NativeSelect.Option value={option[0]}>{option[1]}</NativeSelect.Option>
-          {/each}
-        </NativeSelect.Root>
-        <p class="text-muted-foreground text-[0.65rem]">
-          Effective source: {resolved.sources[field.key]}
-        </p>
-      </div>
-    {/each}
+<div class="@container grid min-w-0 gap-3">
+  <div class={["grid min-w-0 gap-4", showPreview && "@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @2xl:items-start"]}>
+    <div class="grid min-w-0 content-start gap-3 @sm:grid-cols-2">
+      {#each fields as field (field.key)}
+        {@const selected = ownValue(field.key)}
+        {@const source = defaultLabels[resolved.sources[field.key]]}
+        {@const effectiveLabel = field.options.find(([key]) => key === effectiveValues[field.key])?.[1]}
+        <div class="grid gap-1.5">
+          <Label for={`diagram-config-${field.key}`}>{field.label}</Label>
+          <NativeSelect.Root
+            id={`diagram-config-${field.key}`}
+            value={selected}
+            class="w-full [&>select]:rounded-md"
+            onchange={(event) => update(field.key, event.currentTarget.value)}
+          >
+            <NativeSelect.Option value="__inherit">
+              {selected === "__inherit" && effectiveLabel ? `${source} · ${effectiveLabel}`
+                : scope === "global" ? "Use app default" : "Use inherited value"}
+            </NativeSelect.Option>
+            {#each field.options as option (option[0])}
+              <NativeSelect.Option value={option[0]}>{option[1]}</NativeSelect.Option>
+            {/each}
+          </NativeSelect.Root>
+        </div>
+      {/each}
+    </div>
+
+    {#if showPreview}
+      <MermaidPreview source={sample} config={resolved} title="Sample diagram" compact />
+    {/if}
   </div>
 
-  {#if showPreview}
-    <MermaidPreview
-      source={sample}
-      config={resolved}
-      editorHidden={true}
-      onToggleEditor={() => {}}
-      compact
-    />
-  {/if}
-
-  <div class="flex min-h-8 items-center justify-between gap-3 text-xs">
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs empty:hidden" role="status">
     {#if saveStatus === "saving"}
       <span class="text-muted-foreground flex items-center gap-2">
         <Spinner class="size-3.5" /> Saving configuration
       </span>
     {:else if saveStatus === "error"}
-      <span class="text-destructive truncate" title={saveError}>Save failed</span>
+      <span class="text-destructive">{saveError || "Diagram defaults could not be saved."}</span>
       <Button variant="destructive" size="xs" onclick={onretry}>Retry</Button>
     {:else if saveStatus === "saved"}
       <span class="text-muted-foreground">Configuration saved</span>
