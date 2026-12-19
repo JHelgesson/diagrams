@@ -376,8 +376,12 @@ fn context_proposals_include_the_selected_file_and_request_a_markdown_replacemen
             .count(),
         1,
     );
-    let (_, citation_map) = messages[1].content.split_once("Citation map (JSON):\n").unwrap();
-    let citations: serde_json::Value = serde_json::from_str(citation_map.lines().next().unwrap()).unwrap();
+    let (_, citation_map) = messages[1]
+        .content
+        .split_once("Citation map (JSON):\n")
+        .unwrap();
+    let citations: serde_json::Value =
+        serde_json::from_str(citation_map.lines().next().unwrap()).unwrap();
     assert_eq!(citations[0]["path"], "team/decisions.md");
     assert_eq!(citations[0]["link"], "project-reference:1");
     assert!(messages[1].content.contains("Other Markdown references"));
@@ -442,13 +446,17 @@ fn likec4_conversations_follow_directory_identity_not_file_or_folder_names() {
     use super::{chat_history::ChatHistory, model::DiagramChatExchange};
     let temp = tempfile::tempdir().unwrap();
     let projects = temp.path().join("projects");
-    let service = crate::features::projects::service::ProjectService::new(projects.clone()).unwrap();
+    let service =
+        crate::features::projects::service::ProjectService::new(projects.clone()).unwrap();
     service.create_project("Example").unwrap();
     service.create_likec4_model("Example", "", "model").unwrap();
     let config = "model/likec4.config.json";
     let dir = projects.join("Example/model");
     let storage = temp.path().join("history");
-    let history = ChatHistory::new(&storage, service.model_identity("Example", config).unwrap().id);
+    let history = ChatHistory::new(
+        &storage,
+        service.model_identity("Example", config).unwrap().id,
+    );
     history
         .append(DiagramChatExchange {
             question: "Test".into(),
@@ -462,7 +470,10 @@ fn likec4_conversations_follow_directory_identity_not_file_or_folder_names() {
         .unwrap();
     let moved = projects.join("Example/renamed");
     std::fs::rename(&dir, &moved).unwrap();
-    let id = service.model_identity("Example", "renamed/likec4.config.json").unwrap().id;
+    let id = service
+        .model_identity("Example", "renamed/likec4.config.json")
+        .unwrap()
+        .id;
     let turns = ChatHistory::new(&storage, id).read().unwrap();
 
     service.create_likec4_model("Example", "", "model").unwrap();

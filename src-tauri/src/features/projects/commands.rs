@@ -19,7 +19,9 @@ pub(crate) fn service(app: &AppHandle) -> Result<ProjectService, ProjectError> {
 }
 
 pub(crate) fn recover_history(app: &AppHandle) -> Result<(), ProjectError> {
-    let local_data = app.path().app_local_data_dir()
+    let local_data = app
+        .path()
+        .app_local_data_dir()
         .map_err(|error| ProjectError::io("resolve local data directory", error))?;
     crate::features::history_recovery::recover(&service(app)?, &local_data)
 }
@@ -34,7 +36,10 @@ fn version_history(
         .path()
         .app_local_data_dir()
         .map_err(|error| ProjectError::io("resolve version history directory", error))?;
-    Ok(VersionHistory::new(local_data.join("diagram-versions"), diagram.id))
+    Ok(VersionHistory::new(
+        local_data.join("diagram-versions"),
+        diagram.id,
+    ))
 }
 
 #[tauri::command]

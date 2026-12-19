@@ -10,13 +10,13 @@ use super::{
         relative_path, validate_diagram_path, validate_name, validate_relative_path,
     },
 };
-use identities::{DocumentType, Identities};
 use crate::features::settings::model::DiagramConfigOverrides;
 use crate::utils::filesystem::{
     canonicalize, create_directory, create_directory_all, create_file, entry_type, move_to_trash,
     path_exists, read_directory, read_text_file, remove_directory_all, rename, replace_text_file,
     write_text_file, EntryType,
 };
+use identities::{DocumentType, Identities};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -112,7 +112,9 @@ impl ProjectService {
         let starter = path.join("diagram.mmd");
         let initialized = write_text_file(&starter, STARTER_DIAGRAM)
             .map_err(|error| ProjectError::io("create starter diagram", error))
-            .and_then(|()| Identities::default().register_new(&path, &starter, DocumentType::Diagram));
+            .and_then(|()| {
+                Identities::default().register_new(&path, &starter, DocumentType::Diagram)
+            });
         if let Err(error) = initialized {
             let _ = remove_directory_all(&path);
             return Err(error);
@@ -432,8 +434,12 @@ impl ProjectService {
         ensure_parent_contained(&project_root, &parent)?;
 
         let mut identity = match request.kind {
-            EntryKind::File if is_diagram_path(&path) => Some((Identities::read(&project_root)?, DocumentType::Diagram)),
-            EntryKind::File if is_drawing_path(&path) => Some((Identities::read(&project_root)?, DocumentType::Drawing)),
+            EntryKind::File if is_diagram_path(&path) => {
+                Some((Identities::read(&project_root)?, DocumentType::Diagram))
+            }
+            EntryKind::File if is_drawing_path(&path) => {
+                Some((Identities::read(&project_root)?, DocumentType::Drawing))
+            }
             _ => None,
         };
         let result = match request.kind {

@@ -387,22 +387,34 @@ fn context_respects_folder_ancestry_and_preserves_external_edits() {
     assert_eq!(docs[1].source, "Externally revised");
     assert_eq!(
         service
-            .context_documents(project, "Booking/booking.mmd", vec![unrelated.path.clone()], vec![])
+            .context_documents(
+                project,
+                "Booking/booking.mmd",
+                vec![unrelated.path.clone()],
+                vec![]
+            )
             .unwrap_err()
             .code,
         "invalidPath"
     );
-    let explicitly_selected = service.context_documents(
-        project,
-        "Booking/booking.mmd",
-        vec![shared.path.clone()],
-        vec![unrelated.path.clone(), shared.path],
-    ).unwrap();
+    let explicitly_selected = service
+        .context_documents(
+            project,
+            "Booking/booking.mmd",
+            vec![shared.path.clone()],
+            vec![unrelated.path.clone(), shared.path],
+        )
+        .unwrap();
     assert_eq!(explicitly_selected.len(), 2);
     assert_eq!(explicitly_selected[1].path, unrelated.path);
-    assert!(service.context_documents(
-        project, "Booking/booking.mmd", vec![], vec!["../secrets.md".into()]
-    ).is_err());
+    assert!(service
+        .context_documents(
+            project,
+            "Booking/booking.mmd",
+            vec![],
+            vec!["../secrets.md".into()]
+        )
+        .is_err());
     assert_eq!(
         service
             .read_context(project, "Booking/booking.mmd")

@@ -40,7 +40,9 @@ pub struct VersionHistory {
 
 impl VersionHistory {
     pub fn new(directory: PathBuf, id: Uuid) -> Self {
-        Self { path: directory.join("stable").join(format!("{id}.json")) }
+        Self {
+            path: directory.join("stable").join(format!("{id}.json")),
+        }
     }
 
     fn stored(&self) -> Result<StoredVersions, ProjectError> {
@@ -53,19 +55,29 @@ impl VersionHistory {
     }
 
     pub fn checkpoint(&self, source: String, reason: VersionReason) -> Result<(), ProjectError> {
-        let _lock = VERSION_WRITES.lock().map_err(|error| ProjectError::io("lock version history", error))?;
+        let _lock = VERSION_WRITES
+            .lock()
+            .map_err(|error| ProjectError::io("lock version history", error))?;
         let mut stored = self.stored()?;
         stored.versions.push(DiagramVersion {
             id: next_id(&stored.versions),
-            created_at: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
+            created_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
             reason,
             source,
         });
         self.save(&stored)
     }
 
-    pub fn import(&self, histories: Vec<(String, Vec<DiagramVersion>)>) -> Result<(), ProjectError> {
-        let _lock = VERSION_WRITES.lock().map_err(|error| ProjectError::io("lock version history", error))?;
+    pub fn import(
+        &self,
+        histories: Vec<(String, Vec<DiagramVersion>)>,
+    ) -> Result<(), ProjectError> {
+        let _lock = VERSION_WRITES
+            .lock()
+            .map_err(|error| ProjectError::io("lock version history", error))?;
         let mut stored = self.stored()?;
         let mut changed = false;
         let mut next = next_id(&stored.versions);
@@ -80,18 +92,20 @@ impl VersionHistory {
             }
         }
         if changed {
-            stored.versions.sort_by_key(|version| (version.created_at, version.id));
+            stored
+                .versions
+                .sort_by_key(|version| (version.created_at, version.id));
             self.save(&stored)?;
         }
         Ok(())
     }
 
     fn save(&self, stored: &StoredVersions) -> Result<(), ProjectError> {
-        json_file::write(&self.path, stored).map_err(|error| ProjectError::io("save version history", error))
+        json_file::write(&self.path, stored)
+            .map_err(|error| ProjectError::io("save version history", error))
     }
 }
 
 fn next_id(versions: &[DiagramVersion]) -> u64 {
     versions.iter().map(|version| version.id).max().unwrap_or(0) + 1
 }
-

@@ -31,7 +31,9 @@ pub(crate) struct ChatHistory {
 
 impl ChatHistory {
     pub fn new(directory: &Path, id: Uuid) -> Self {
-        Self { path: directory.join("stable").join(format!("{id}.json")) }
+        Self {
+            path: directory.join("stable").join(format!("{id}.json")),
+        }
     }
 
     fn stored(&self) -> Result<StoredChat, AiError> {
@@ -41,15 +43,23 @@ impl ChatHistory {
 
     pub fn transcript(&self) -> Result<ChatTranscript, AiError> {
         let stored = self.stored()?;
-        Ok(ChatTranscript { current: stored.current, recovered: stored.recovered })
+        Ok(ChatTranscript {
+            current: stored.current,
+            recovered: stored.recovered,
+        })
     }
 
     pub fn read(&self) -> Result<Vec<DiagramChatExchange>, AiError> {
         Ok(self.stored()?.current)
     }
 
-    pub fn append(&self, exchange: DiagramChatExchange) -> Result<Vec<DiagramChatExchange>, AiError> {
-        let _lock = HISTORY_WRITES.lock().map_err(|error| history_error("lock chat history", error))?;
+    pub fn append(
+        &self,
+        exchange: DiagramChatExchange,
+    ) -> Result<Vec<DiagramChatExchange>, AiError> {
+        let _lock = HISTORY_WRITES
+            .lock()
+            .map_err(|error| history_error("lock chat history", error))?;
         let mut stored = self.stored()?;
         stored.current.push(exchange);
         self.save(&stored)?;
@@ -59,7 +69,9 @@ impl ChatHistory {
     // Sources arrive in order of preference. Keep alternative threads separate
     // because legacy exchanges have no timestamps or shared conversation ID.
     pub fn import(&self, threads: Vec<(String, Vec<DiagramChatExchange>)>) -> Result<(), AiError> {
-        let _lock = HISTORY_WRITES.lock().map_err(|error| history_error("lock chat history", error))?;
+        let _lock = HISTORY_WRITES
+            .lock()
+            .map_err(|error| history_error("lock chat history", error))?;
         let mut stored = self.stored()?;
         let mut changed = false;
         for (key, exchanges) in threads {
@@ -81,7 +93,8 @@ impl ChatHistory {
     }
 
     fn save(&self, stored: &StoredChat) -> Result<(), AiError> {
-        json_file::write(&self.path, stored).map_err(|error| history_error("save chat history", error))
+        json_file::write(&self.path, stored)
+            .map_err(|error| history_error("save chat history", error))
     }
 }
 
@@ -92,7 +105,9 @@ fn history_error(action: &str, error: impl std::fmt::Display) -> AiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{features::projects::service::ProjectService, utils::filesystem::replace_text_file};
+    use crate::{
+        features::projects::service::ProjectService, utils::filesystem::replace_text_file,
+    };
     use std::fs;
 
     #[test]
@@ -104,31 +119,52 @@ mod tests {
         let root = projects.join("Example");
         let chat_directory = temp.path().join("chat-history");
         let original = root.join("diagram.mmd");
-        let id = service.visual_identity("Example", "diagram.mmd").unwrap().id;
+        let id = service
+            .visual_identity("Example", "diagram.mmd")
+            .unwrap()
+            .id;
         let history = ChatHistory::new(&chat_directory, id);
-        let before = history.append(DiagramChatExchange {
-            question: "What happens after A?".into(),
-            reply: "B follows A.".into(),
-            source: "flowchart LR\nA --> B".into(),
-            interrupted: false,
-            mode: Default::default(),
-            context_paths: Vec::new(),
-            context_target: None,
-        }).unwrap();
+        let before = history
+            .append(DiagramChatExchange {
+                question: "What happens after A?".into(),
+                reply: "B follows A.".into(),
+                source: "flowchart LR\nA --> B".into(),
+                interrupted: false,
+                mode: Default::default(),
+                context_paths: Vec::new(),
+                context_target: None,
+            })
+            .unwrap();
 
         replace_text_file(&original, "flowchart LR\nA --> C").unwrap();
-        assert_eq!(service.visual_identity("Example", "diagram.mmd").unwrap().id, id);
+        assert_eq!(
+            service
+                .visual_identity("Example", "diagram.mmd")
+                .unwrap()
+                .id,
+            id
+        );
 
         let subfolder = root.join("diagrams");
         fs::create_dir(&subfolder).unwrap();
         let renamed = subfolder.join("renamed.mmd");
         fs::rename(&original, &renamed).unwrap();
         let service = ProjectService::new(projects).unwrap();
-        let reopened = service.visual_identity("Example", "diagrams/renamed.mmd").unwrap();
-        assert_eq!(ChatHistory::new(&chat_directory, reopened.id).read().unwrap(), before);
+        let reopened = service
+            .visual_identity("Example", "diagrams/renamed.mmd")
+            .unwrap();
+        assert_eq!(
+            ChatHistory::new(&chat_directory, reopened.id)
+                .read()
+                .unwrap(),
+            before
+        );
 
         fs::copy(&renamed, &original).unwrap();
         let copy = service.visual_identity("Example", "diagram.mmd").unwrap();
-        assert!(ChatHistory::new(&chat_directory, copy.id).read().unwrap().is_empty());
+        assert!(ChatHistory::new(&chat_directory, copy.id)
+            .read()
+            .unwrap()
+            .is_empty());
     }
 }

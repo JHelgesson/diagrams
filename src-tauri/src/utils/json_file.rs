@@ -23,5 +23,8 @@ pub fn write(path: &Path, value: &impl Serialize) -> io::Result<()> {
     serde_json::to_writer(temporary.as_file_mut(), value)?;
     temporary.write_all(b"\n")?;
     temporary.as_file().sync_all()?;
-    temporary.persist(path).map(drop).map_err(|error| error.error)
+    temporary
+        .persist(path)
+        .map(drop)
+        .map_err(|error| error.error)
 }

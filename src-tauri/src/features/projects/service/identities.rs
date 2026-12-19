@@ -46,7 +46,12 @@ impl Identities {
             .map_err(|error| ProjectError::io("save document identities", error))
     }
 
-    fn resolve(&mut self, root: &Path, file: &Path, kind: DocumentType) -> Result<(DocumentIdentity, bool), ProjectError> {
+    fn resolve(
+        &mut self,
+        root: &Path,
+        file: &Path,
+        kind: DocumentType,
+    ) -> Result<(DocumentIdentity, bool), ProjectError> {
         let path = relative_path(root, file)?;
         let observed = path_identity(file).ok();
         if let Some(identity) = self.documents.get(&path).filter(|entry| entry.kind == kind) {
@@ -85,30 +90,46 @@ impl Identities {
         Ok((identity, true))
     }
 
-    pub(super) fn register_new(&mut self, root: &Path, file: &Path, kind: DocumentType) -> Result<(), ProjectError> {
-        self.documents.insert(relative_path(root, file)?, DocumentIdentity {
-            id: Uuid::new_v4(),
-            kind,
-            file_identity: path_identity(file).ok(),
-        });
+    pub(super) fn register_new(
+        &mut self,
+        root: &Path,
+        file: &Path,
+        kind: DocumentType,
+    ) -> Result<(), ProjectError> {
+        self.documents.insert(
+            relative_path(root, file)?,
+            DocumentIdentity {
+                id: Uuid::new_v4(),
+                kind,
+                file_identity: path_identity(file).ok(),
+            },
+        );
         self.save(root)
     }
 
     pub(super) fn remap(&mut self, old: &str, new: Option<&str>, kind: EntryKind) -> bool {
         let prefix = format!("{old}/");
-        let matches: Vec<_> = self.documents.keys().filter_map(|path| {
-            let suffix = if path == old {
-                ""
-            } else if kind == EntryKind::Folder {
-                path.strip_prefix(&prefix)?
-            } else {
-                return None;
-            };
-            let destination = new.map(|new| {
-                if suffix.is_empty() { new.to_owned() } else { format!("{new}/{suffix}") }
-            });
-            Some((path.clone(), destination))
-        }).collect();
+        let matches: Vec<_> = self
+            .documents
+            .keys()
+            .filter_map(|path| {
+                let suffix = if path == old {
+                    ""
+                } else if kind == EntryKind::Folder {
+                    path.strip_prefix(&prefix)?
+                } else {
+                    return None;
+                };
+                let destination = new.map(|new| {
+                    if suffix.is_empty() {
+                        new.to_owned()
+                    } else {
+                        format!("{new}/{suffix}")
+                    }
+                });
+                Some((path.clone(), destination))
+            })
+            .collect();
 
         for (path, destination) in &matches {
             if let Some(identity) = self.documents.remove(path) {
@@ -122,19 +143,40 @@ impl Identities {
 }
 
 impl ProjectService {
-    pub(crate) fn visual_identity(&self, project: &str, path: &str) -> Result<DocumentIdentity, ProjectError> {
+    pub(crate) fn visual_identity(
+        &self,
+        project: &str,
+        path: &str,
+    ) -> Result<DocumentIdentity, ProjectError> {
         let _lock = lock_project_write()?;
         let file = self.visual_file(project, path)?;
-        let kind = if is_drawing_path(&file) { DocumentType::Drawing } else { DocumentType::Diagram };
+        let kind = if is_drawing_path(&file) {
+            DocumentType::Drawing
+        } else {
+            DocumentType::Diagram
+        };
         self.resolve_identity(project, &file, kind)
     }
 
-    pub(crate) fn model_identity(&self, project: &str, config: &str) -> Result<DocumentIdentity, ProjectError> {
+    pub(crate) fn model_identity(
+        &self,
+        project: &str,
+        config: &str,
+    ) -> Result<DocumentIdentity, ProjectError> {
         let _lock = lock_project_write()?;
-        self.resolve_identity(project, &self.model_directory(project, config)?, DocumentType::Model)
+        self.resolve_identity(
+            project,
+            &self.model_directory(project, config)?,
+            DocumentType::Model,
+        )
     }
 
-    pub(super) fn resolve_identity(&self, project: &str, file: &Path, kind: DocumentType) -> Result<DocumentIdentity, ProjectError> {
+    pub(super) fn resolve_identity(
+        &self,
+        project: &str,
+        file: &Path,
+        kind: DocumentType,
+    ) -> Result<DocumentIdentity, ProjectError> {
         let root = self.project_root(project)?;
         let mut entries = Identities::read(&root)?;
         let (identity, changed) = entries.resolve(&root, file, kind)?;

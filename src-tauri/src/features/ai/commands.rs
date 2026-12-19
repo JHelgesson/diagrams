@@ -181,7 +181,10 @@ fn diagram_history(app: &AppHandle, project: &str, path: &str) -> Result<ChatHis
             format!("Could not locate the chat history directory: {error}"),
         )
     })?;
-    Ok(ChatHistory::new(&directory.join("diagram-chats"), diagram.id))
+    Ok(ChatHistory::new(
+        &directory.join("diagram-chats"),
+        diagram.id,
+    ))
 }
 
 fn load_settings(app: &AppHandle) -> Result<AppSettings, AiError> {
@@ -271,7 +274,11 @@ pub fn likec4_chat_history(
 ) -> Result<ChatTranscript, AiError> {
     let mut transcript = model_history(&app, &project, &config)?.transcript()?;
     transcript.current = super::model_chat::display_history(transcript.current);
-    transcript.recovered = transcript.recovered.into_iter().map(super::model_chat::display_history).collect();
+    transcript.recovered = transcript
+        .recovered
+        .into_iter()
+        .map(super::model_chat::display_history)
+        .collect();
     Ok(transcript)
 }
 
